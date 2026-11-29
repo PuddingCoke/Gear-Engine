@@ -36,7 +36,9 @@ namespace Gear::Core::DynamicCBufferManager
 
 	private:
 
-		void copyRun(const uint8_t* const srcPtr, uint8_t* const dstPtr, const uint32_t runBegin,
+		void copyRun(const uint8_t* const srcPtr,
+		             uint8_t* const dstPtr,
+		             const uint32_t runBegin,
 		             const uint32_t runEnd) const;
 
 		//两级位图：第一级每个槽位1位(1表示空闲)，第二级每个第一级的字1位(1表示该字里还有空闲槽位)
@@ -229,9 +231,8 @@ namespace Gear::Core::DynamicCBufferManager
 				//从bitIndex开始连续1的数量
 				const uint64_t rest = mask >> bitIndex;
 
-				const uint32_t runLength = (rest == ~0ull)
-					? (64u - bitIndex)
-					: Utils::Math::bitScanForward(~rest);
+				const uint32_t runLength =
+					(rest == ~0ull) ? (64u - bitIndex) : Utils::Math::bitScanForward(~rest);
 
 				const uint32_t runEndCandidate = runBeginCandidate + runLength;
 
@@ -262,8 +263,10 @@ namespace Gear::Core::DynamicCBufferManager
 		numUpdateSubRegion = runEnd;
 	}
 
-	void DynamicCBufferRegion::copyRun(const uint8_t* const srcPtr, uint8_t* const dstPtr,
-	                                   const uint32_t runBegin, const uint32_t runEnd) const
+	void DynamicCBufferRegion::copyRun(const uint8_t* const srcPtr,
+	                                   uint8_t* const dstPtr,
+	                                   const uint32_t runBegin,
+	                                   const uint32_t runEnd) const
 	{
 		if (runBegin == runEnd)
 		{

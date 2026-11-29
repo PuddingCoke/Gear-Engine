@@ -202,7 +202,7 @@ namespace Gear::Core
 		pushGraphicsCommand(command);
 	}
 
-	void GraphicsContext::clearDefRenderTarget(const float clearValue[4])
+	void GraphicsContext::clearDefRenderTargetInstant(const float clearValue[4])
 	{
 		auto* const command = ClearDefRenderTargetCommand::acquire();
 
@@ -371,16 +371,8 @@ namespace Gear::Core
 
 		flushShaderConstants<D3D12Core::ShaderType::MESH>();
 
-		if (setConstantsCommands.size())
-		{
-			//将常量设置指令重排序到SetPipelineState后
-			for (auto* const command : setConstantsCommands)
-			{
-				pushGraphicsCommand(command);
-			}
-
-			setConstantsCommands.clear();
-		}
+		//根参数设置指令重排序到 SetPipelineState 后
+		flushSetRootParameterCommands();
 
 		const uint32_t numAllShaderResourceDesc =
 			static_cast<uint32_t>(graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation() -
@@ -443,16 +435,8 @@ namespace Gear::Core
 
 		flushShaderConstants<D3D12Core::ShaderType::MESH>();
 
-		if (setConstantsCommands.size())
-		{
-			//将常量设置指令重排序到SetPipelineState后
-			for (auto* const command : setConstantsCommands)
-			{
-				pushGraphicsCommand(command);
-			}
-
-			setConstantsCommands.clear();
-		}
+		//根参数设置指令重排序到 SetPipelineState 后
+		flushSetRootParameterCommands();
 
 		const uint32_t numAllShaderResourceDesc =
 			static_cast<uint32_t>(graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation() -
@@ -497,16 +481,8 @@ namespace Gear::Core
 	{
 		flushShaderConstants<D3D12Core::ShaderType::COMPUTE>();
 
-		if (setConstantsCommands.size())
-		{
-			//将常量设置指令重排序到SetPipelineState后
-			for (auto* const command : setConstantsCommands)
-			{
-				pushGraphicsCommand(command);
-			}
-
-			setConstantsCommands.clear();
-		}
+		//根参数设置指令重排序到 SetPipelineState 后
+		flushSetRootParameterCommands();
 
 		const uint32_t numAllShaderResourceDesc =
 			static_cast<uint32_t>(graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation() -
@@ -540,16 +516,8 @@ namespace Gear::Core
 	{
 		flushShaderConstants<D3D12Core::ShaderType::COMPUTE>();
 
-		if (setConstantsCommands.size())
-		{
-			//将常量设置指令重排序到SetPipelineState后
-			for (auto* const command : setConstantsCommands)
-			{
-				pushGraphicsCommand(command);
-			}
-
-			setConstantsCommands.clear();
-		}
+		//根参数设置指令重排序到 SetPipelineState 后
+		flushSetRootParameterCommands();
 
 		const uint32_t numAllShaderResourceDesc =
 			static_cast<uint32_t>(graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation() -
@@ -591,7 +559,6 @@ namespace Gear::Core
 	{
 		graphicsCommandExecuter->begin();
 
-#ifdef _DEBUG
 		if (graphicsCommands.size())
 		{
 			THROWLOG(LOGERROR()
@@ -599,12 +566,11 @@ namespace Gear::Core
 			         << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？");
 		}
 
-		if (setConstantsCommands.size())
+		if (setRootParameterCommands.size())
 		{
-			THROWLOG(LOGERROR() << "侦测到" << COLORIZEVAR(setConstantsCommands)
+			THROWLOG(LOGERROR() << "侦测到" << COLORIZEVAR(setRootParameterCommands)
 			                    << "非空，是否忘记调用 draw/dispatch 命令？");
 		}
-#endif // _DEBUG
 
 		allShaderResourceDescPtrOffset = graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation();
 
@@ -650,6 +616,19 @@ namespace Gear::Core
 	D3D12Core::GraphicsCommandList* GraphicsContext::getCommandList() const
 	{
 		return graphicsCommandExecuter->getCommandList();
+	}
+
+	void GraphicsContext::flushSetRootParameterCommands()
+	{
+		if (setRootParameterCommands.size())
+		{
+			for (auto* const command : setRootParameterCommands)
+			{
+				pushGraphicsCommand(command);
+			}
+
+			setRootParameterCommands.clear();
+		}
 	}
 
 }

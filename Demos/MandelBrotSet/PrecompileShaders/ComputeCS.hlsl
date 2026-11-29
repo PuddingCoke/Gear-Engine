@@ -2,14 +2,19 @@
 
 cbuffer TextureIndices : register(PER_INVOKE_CONSTANTS)
 {
-    uint outputTextureIndex;
     float2 location;
     float scale;
+    float padding0;
     float2 texelSize;
     float lerpFactor;
     float lerpFactor2;
     uint frameIndex;
     float floatSeed;
+}
+
+cbuffer ResourceIndices : register(PER_INVOKE_CBUFFER)
+{
+    uint outputTextureIndex;
 }
 
 static RWTexture2D<float4> outputTexture = ResourceDescriptorHeap[outputTextureIndex];

@@ -128,9 +128,8 @@ protected:
 	void recordCommand() override
 	{
 		// 仅清屏，所有 UI 由 ImGui 负责
-		context->setDefRenderTarget();
 		static constexpr float clearColor[4] = { 0.12f, 0.12f, 0.14f, 1.0f };
-		context->clearDefRenderTarget(clearColor);
+		context->clearDefRenderTargetInstant(clearColor);
 	}
 
 	void imGuiCall() override

@@ -19,8 +19,8 @@
 
 #include <Gear/Core/GraphicsCommand/SetVertexBuffersCommand.h>
 
-//创建一个作用域，内置默认值为0的临时偏移co，它会随着API调用自增，建议搭配CodeSnippets中的片段使用
-//注意：作用域内只允许ctx->set*SConstants调用！因为宏定义是无法处理某些特殊情况的
+//创建一个作用域，内置默认值为 0 的临时偏移 co
+//每个着色器的常量设置对应一个 SETCONSTS 宏
 #define SETCONSTS(...) \
 	{ \
 		uint32_t co = 0u; \
@@ -163,8 +163,8 @@ namespace Gear::Core
 		//将后备缓冲设置为渲染目标
 		void setDefRenderTarget();
 
-		//清理后备缓冲
-		void clearDefRenderTarget(const float clearValue[4]);
+		//立即清理后备缓冲
+		void clearDefRenderTargetInstant(const float clearValue[4]);
 
 		//推迟到draw call清理渲染目标视图
 		void clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
@@ -278,16 +278,19 @@ namespace Gear::Core
 		template<D3D12Core::ShaderType ShaderType>
 		void setShaderConstantBuffer(Resource::IndexTable& indexTable);
 
+		void flushSetRootParameterCommands();
+
 		GraphicsCommandExecuterPtr graphicsCommandExecuter;
 
 		std::vector<GraphicsCommand*> graphicsCommands;
 
-		//需要重排序常量设置指令，因为用户可能在任意位置调用 SetPipelineState，而 SetPipelineState 可能改变根签名，这会导致当前设置的常量失效，因此需要暂存并将其重排序到 SetPipelineState 后
-		//常量缓冲设置指令不需要重排序，因为 RootSignature的原因，GraphicsCommandExecuter 需要在资源状态转变后才能绑定所有常量缓冲
-		//最多有 D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perConstantDWORD 个设置常量命令，因为单个 RootSignature 有双字大小限制
+		//需要重排序常量设置指令和根常量缓冲设置指令，因为用户可能在任意位置调用 SetPipelineState，而 SetPipelineState 可能改变根签名
+		//对于根常量来说这会导致当前设置的常量失效，因此必须重排序根常量设置到 SetPipelineState 后
+		//对于根常量缓冲来说，当前的实现会引用当前已绑定的根签名，一旦根常量缓冲设置调用在 SetPipelineState 之前，那么会使用之前绑定的根签名
+		//最多有 D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perConstantDWORD 个根参数设置指令，因为单个 RootSignature 有双字大小限制
 		Utils::StaticVector<GraphicsCommand*,
 		                    D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perConstantDWORD>
-			setConstantsCommands;
+			setRootParameterCommands;
 
 		//以下是用于每次draw call或dispatch call的临时资源
 
@@ -552,7 +555,7 @@ namespace Gear::Core
 
 			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
 
-			setConstantsCommands.push(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
 		{
@@ -560,7 +563,7 @@ namespace Gear::Core
 
 			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
 
-			setConstantsCommands.push(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
 		{
@@ -568,7 +571,7 @@ namespace Gear::Core
 
 			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
 
-			setConstantsCommands.push(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
 		{
@@ -576,7 +579,7 @@ namespace Gear::Core
 
 			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
 
-			setConstantsCommands.push(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
 		{
@@ -584,7 +587,7 @@ namespace Gear::Core
 
 			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
 
-			setConstantsCommands.push(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
@@ -592,7 +595,7 @@ namespace Gear::Core
 
 			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
 
-			setConstantsCommands.push(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
 		{
@@ -600,7 +603,7 @@ namespace Gear::Core
 
 			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
 
-			setConstantsCommands.push(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
 		{
@@ -608,7 +611,7 @@ namespace Gear::Core
 
 			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
 
-			setConstantsCommands.push(command);
+			setRootParameterCommands.push(command);
 		}
 
 		shaderConstantsStartOffsets[shaderIndex] = UINT32_MAX;
@@ -625,7 +628,7 @@ namespace Gear::Core
 
 			command->set(constantBuffer);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
@@ -633,7 +636,7 @@ namespace Gear::Core
 
 			command->set(constantBuffer);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
 		{
@@ -641,7 +644,7 @@ namespace Gear::Core
 
 			command->set(constantBuffer);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
 		{
@@ -649,7 +652,7 @@ namespace Gear::Core
 
 			command->set(constantBuffer);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
 		{
@@ -657,7 +660,7 @@ namespace Gear::Core
 
 			command->set(constantBuffer);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
 		{
@@ -665,7 +668,7 @@ namespace Gear::Core
 
 			command->set(constantBuffer);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
@@ -673,7 +676,7 @@ namespace Gear::Core
 
 			command->set(constantBuffer);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
 		{
@@ -681,7 +684,7 @@ namespace Gear::Core
 
 			command->set(constantBuffer);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
 		{
@@ -689,7 +692,7 @@ namespace Gear::Core
 
 			command->set(constantBuffer);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 	}
 
@@ -729,7 +732,7 @@ namespace Gear::Core
 
 			command->set(indexTable);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
@@ -737,7 +740,7 @@ namespace Gear::Core
 
 			command->set(indexTable);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
 		{
@@ -745,7 +748,7 @@ namespace Gear::Core
 
 			command->set(indexTable);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
 		{
@@ -753,7 +756,7 @@ namespace Gear::Core
 
 			command->set(indexTable);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
 		{
@@ -761,7 +764,7 @@ namespace Gear::Core
 
 			command->set(indexTable);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
 		{
@@ -769,7 +772,7 @@ namespace Gear::Core
 
 			command->set(indexTable);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
@@ -777,7 +780,7 @@ namespace Gear::Core
 
 			command->set(indexTable);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
 		{
@@ -785,7 +788,7 @@ namespace Gear::Core
 
 			command->set(indexTable);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
 		{
@@ -793,7 +796,7 @@ namespace Gear::Core
 
 			command->set(indexTable);
 
-			pushGraphicsCommand(command);
+			setRootParameterCommands.push(command);
 		}
 	}
 
@@ -801,12 +804,10 @@ namespace Gear::Core
 	inline void GraphicsContext::setRenderTargets(const Resource::RenderTargetDesc (&renderTargets)[N],
 	                                              const Resource::DepthStencilDesc& depthStencil)
 	{
-#ifdef _DEBUG
 		if (N > D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT)
 		{
 			THROWLOG(LOGERROR() << "无法绑定超过" << D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT << "个渲染目标");
 		}
-#endif // _DEBUG
 
 		for (uint32_t i = 0; i < N; i++)
 		{
@@ -826,13 +827,11 @@ namespace Gear::Core
 	inline void GraphicsContext::setVertexBuffers(const Resource::VertexBufferDesc (&vertexBuffers)[N],
 	                                              const uint32_t startSlot)
 	{
-#ifdef _DEBUG
 		if (startSlot + N > D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT)
 		{
 			THROWLOG(LOGERROR() << "无法绑定超过" << D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT
 			                    << "个顶点缓冲");
 		}
-#endif // _DEBUG
 
 		for (uint32_t i = 0; i < N; i++)
 		{

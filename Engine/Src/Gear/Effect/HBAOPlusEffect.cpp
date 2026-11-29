@@ -161,12 +161,8 @@ namespace Gear::Effect
 				                    << static_cast<uint32_t>(status));
 			}
 
-			//使用Nsight调试后发现RenderAO不会恢复图形相关的状态
-			//这会让引擎内部追踪的一些图形状态失效
-			//所以得在这里重置内部追踪的图形状态
-			executer.resetPipelineState();
-
-			executer.resetTrackedGraphicsStates();
+			//第三方库使用完需要重置已追踪状态
+			executer.resetTrackedStates();
 		}));
 
 		return outputTexture.get();

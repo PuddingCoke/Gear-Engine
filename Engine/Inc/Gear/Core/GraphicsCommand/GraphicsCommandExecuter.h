@@ -138,13 +138,8 @@ namespace Gear::Core
 
 		void end();
 
+		//仅用于第三方API和每帧开始的追踪状态重置
 		void resetTrackedStates();
-
-		void resetPipelineState();
-
-		void resetTrackedGraphicsStates();
-
-		void resetTrackedComputeStates();
 
 		D3D12Core::GraphicsCommandList* getCommandList() const;
 
@@ -224,6 +219,12 @@ namespace Gear::Core
 
 			uint8_t stencil = 0;
 		};
+
+		void resetPipelineState();
+
+		void resetTrackedGraphicsStates();
+
+		void resetTrackedComputeStates();
 
 		void setPipelineState(ID3D12PipelineState* const pipelineState);
 
@@ -318,12 +319,9 @@ namespace Gear::Core
 
 		std::array<D3D12_VERTEX_BUFFER_VIEW, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> transientVBViews;
 
-		union
-		{
-			D3D12Core::GraphicsState* graphicsState;
+		D3D12Core::GraphicsState* graphicsState;
 
-			D3D12Core::ComputeState* computeState;
-		};
+		D3D12Core::ComputeState* computeState;
 
 		//缓存一帧需要的所有着色器常量
 		std::vector<uint32_t> shaderConstants[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];

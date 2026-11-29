@@ -84,7 +84,8 @@ namespace Gear::Core
 	GraphicsCommandExecuter::GraphicsCommandExecuter() :
 		vp{ 0.f, 0.f, 0.f, 0.f, 0.f, 1.f },
 		rt{ 0, 0, 0, 0 },
-		commandList(makeUnique<D3D12Core::GraphicsCommandList>())
+		commandList(makeUnique<D3D12Core::GraphicsCommandList>()),
+		switchGraphicsPipelineState(false)
 	{
 		resetTrackedStates();
 	}
@@ -102,30 +103,40 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState)
 	{
-		graphicsState = &graphicsPipelineState;
+		computeState = nullptr;
 
-		setGraphicsRootSignature(graphicsState->getRootSignature());
+		if (graphicsState != &graphicsPipelineState)
+		{
+			switchGraphicsPipelineState = true;
+
+			graphicsState = &graphicsPipelineState;
+
+			setGraphicsRootSignature(graphicsState->getRootSignature());
+		}
 	}
 
 	void GraphicsCommandExecuter::setPipelineState(D3D12Core::ComputeState& computePipelineState)
 	{
-		computeState = &computePipelineState;
+		graphicsState = nullptr;
 
-		setPipelineState(computeState->getPipelineState());
+		if (computeState != &computePipelineState)
+		{
+			computeState = &computePipelineState;
 
-		setComputeRootSignature(computeState->getRootSignature());
+			setPipelineState(computeState->getPipelineState());
+
+			setComputeRootSignature(computeState->getRootSignature());
+		}
 	}
 
 	void GraphicsCommandExecuter::setRenderTargets(const uint64_t renderTargetDescsPtrOffset,
 	                                               const uint32_t numRenderTargets,
 	                                               const Resource::DepthStencilDesc& depthStencil)
 	{
-#ifdef _DEBUG
 		if (numRenderTargets > D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT)
 		{
 			THROWLOG(LOGERROR() << "无法绑定 8 个以上的渲染目标");
 		}
-#endif // _DEBUG
 
 		switchGraphicsPipelineState = true;
 
@@ -165,12 +176,11 @@ namespace Gear::Core
 		}
 		else
 		{
-#ifdef _DEBUG
 			if (depthStencil.texture == nullptr)
 			{
 				THROWLOG(LOGERROR() << "无法绑定空的深度模板缓冲");
 			}
-#endif
+
 			setResourceState(depthStencil);
 
 			depthStencilClearDesc.setHandle(depthStencil.dsvHandle);
@@ -249,12 +259,10 @@ namespace Gear::Core
 	                                               const uint32_t numVertexBuffers,
 	                                               const uint32_t startSlot)
 	{
-#ifdef _DEBUG
 		if (startSlot + numVertexBuffers > D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT)
 		{
 			THROWLOG(LOGERROR() << "无法绑定更多的顶点缓冲");
 		}
-#endif // _DEBUG
 
 		for (uint32_t i = 0; i < numVertexBuffers; i++)
 		{
@@ -377,12 +385,14 @@ namespace Gear::Core
 	                                          const uint32_t dispatchThreadCountY,
 	                                          const uint32_t dispatchThreadCountZ)
 	{
+		prepareDispatchCallResources();
+
 		const DirectX::XMUINT3 groupDimension =
 			computeState->getPipelineStateData().computeData.groupDimension;
 
-		dispatchGrp(Utils::Math::divCeil(dispatchThreadCountX, groupDimension.x),
-		            Utils::Math::divCeil(dispatchThreadCountY, groupDimension.y),
-		            Utils::Math::divCeil(dispatchThreadCountZ, groupDimension.z));
+		commandList->dispatch(Utils::Math::divCeil(dispatchThreadCountX, groupDimension.x),
+		                      Utils::Math::divCeil(dispatchThreadCountY, groupDimension.y),
+		                      Utils::Math::divCeil(dispatchThreadCountZ, groupDimension.z));
 	}
 
 	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UAVClearDesc& desc,
@@ -430,7 +440,17 @@ namespace Gear::Core
 		commandList->setDescriptorHeap(GlobalDescriptorHeap::getResourceHeap()->get(),
 		                               GlobalDescriptorHeap::getSamplerHeap()->get());
 
-		switchGraphicsPipelineState = false;
+		if (switchGraphicsPipelineState)
+		{
+			THROWLOG(LOGERROR() << COLORIZEVAR(switchGraphicsPipelineState)
+			                    << "为真，是否未调用 draw/drawIndexed ？");
+		}
+
+		transientNumRTV = 0u;
+
+		transientDSVFormat = FMT::UNKNOWN;
+
+		transientPrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED;
 
 		resetTrackedStates();
 
@@ -477,23 +497,6 @@ namespace Gear::Core
 		resetTrackedGraphicsStates();
 
 		resetTrackedComputeStates();
-	}
-
-	void GraphicsCommandExecuter::resetPipelineState()
-	{
-		currentPipelineState = nullptr;
-	}
-
-	void GraphicsCommandExecuter::resetTrackedGraphicsStates()
-	{
-		resetGraphicsRootSignature();
-
-		resetPrimitiveTopology();
-	}
-
-	void GraphicsCommandExecuter::resetTrackedComputeStates()
-	{
-		resetComputeRootSignature();
 	}
 
 	D3D12Core::GraphicsCommandList* GraphicsCommandExecuter::getCommandList() const
@@ -563,6 +566,27 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::pushVertexBufferDesc(const Resource::VertexBufferDesc& desc)
 	{
 		vertexBufferDescs.push_back(desc);
+	}
+
+	void GraphicsCommandExecuter::resetPipelineState()
+	{
+		currentPipelineState = nullptr;
+	}
+
+	void GraphicsCommandExecuter::resetTrackedGraphicsStates()
+	{
+		graphicsState = nullptr;
+
+		resetGraphicsRootSignature();
+
+		resetPrimitiveTopology();
+	}
+
+	void GraphicsCommandExecuter::resetTrackedComputeStates()
+	{
+		computeState = nullptr;
+
+		resetComputeRootSignature();
 	}
 
 	void GraphicsCommandExecuter::setPipelineState(ID3D12PipelineState* const pipelineState)
@@ -655,6 +679,7 @@ namespace Gear::Core
 
 	const D3D12Core::RootSignature* GraphicsCommandExecuter::getGraphicsRootSignature() const
 	{
+		//这些检测只能预防第一次，剩余情况只能靠 D3D12 调试层，Release模式下不检测
 #ifdef _DEBUG
 		if (graphicsRootSignature == nullptr)
 		{
@@ -667,6 +692,7 @@ namespace Gear::Core
 
 	const D3D12Core::RootSignature* GraphicsCommandExecuter::getComputeRootSignature() const
 	{
+		//这些检测只能预防第一次，剩余情况只能靠 D3D12 调试层，Release模式下不检测
 #ifdef _DEBUG
 		if (computeRootSignature == nullptr)
 		{
@@ -764,6 +790,24 @@ namespace Gear::Core
 	{
 		if (switchGraphicsPipelineState)
 		{
+			if (!graphicsState)
+			{
+				THROWLOG(LOGERROR() << "draw 前必须设置图形管线状态");
+			}
+
+			//这些检测只能预防第一次，剩余情况只能靠 D3D12 调试层
+#ifdef _DEBUG
+			if (!transientNumRTV && transientDSVFormat == FMT::UNKNOWN)
+			{
+				THROWLOG(LOGERROR() << "侦测到必要的" << TOSTRING(setRenderTargets) << "指令未调用");
+			}
+
+			if (transientPrimitiveTopologyType == D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED)
+			{
+				THROWLOG(LOGERROR() << "侦测到必要的" << TOSTRING(setPrimitiveTopology) << "指令未调用");
+			}
+#endif
+
 			graphicsState->updatePipelineState(transientRTVFormats.data(),
 			                                   transientNumRTV,
 			                                   transientDSVFormat,
@@ -787,6 +831,11 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::prepareDispatchCallResources()
 	{
+		if (computeState == nullptr)
+		{
+			THROWLOG(LOGERROR() << "dispatch 前必须设置计算管线状态");
+		}
+
 		commandList->flushResourceBarriers();
 
 		prepareIndexTables();
