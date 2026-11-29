@@ -11,7 +11,7 @@
 /// 以下是支持的数据类型
 /// 整形：int32_t、int64_t、uint32_t、uint64_t
 /// 浮点：float_t、double_t
-/// 字符串：字面窄字符串、const char*、std::string、字面宽字符串、const wchar_t*、std::wstring、字面u8字符串、const char8_t*、std::u8string
+/// 字符串：字面窄字符串、const char*、std::string、std::string_view、字面宽字符串、const wchar_t*、std::wstring、字面u8字符串、const char8_t*、std::u8string
 /// 布尔类型：会被转换为亮绿色的TRUE和亮红色的FALSE
 ///
 /// 你可以使用LogIntegerMode来指定整数的输出进制，下方为示例代码

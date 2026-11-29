@@ -290,7 +290,7 @@ namespace Gear::Core
 		//最多有 D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perConstantDWORD 个根参数设置指令，因为单个 RootSignature 有双字大小限制
 		Utils::StaticVector<GraphicsCommand*,
 		                    D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perConstantDWORD>
-			setRootParameterCommands;
+			setRootParameterCommands{ TOSTRING(setRootParameterCommands) };
 
 		//以下是用于每次draw call或dispatch call的临时资源
 

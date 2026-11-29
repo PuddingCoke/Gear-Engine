@@ -110,6 +110,15 @@ namespace Gear::Utils::Logger
 		*messageStr += " ";
 	}
 
+	void LogContext::packArgument(const std::string_view& arg)
+	{
+		setDisplayColor(textColor);
+
+		*messageStr += arg;
+
+		*messageStr += " ";
+	}
+
 	void LogContext::packArgument(const char* arg)
 	{
 		setDisplayColor(textColor);

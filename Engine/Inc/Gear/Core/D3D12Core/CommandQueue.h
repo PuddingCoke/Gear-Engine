@@ -63,9 +63,11 @@ namespace Gear::Core::D3D12Core
 
 		static constexpr uint64_t recordCommandListsLength = 32ull;
 
-		Utils::StaticVector<CommandList*, recordCommandListsLength> recordCommandLists;
+		Utils::StaticVector<CommandList*, recordCommandListsLength> recordCommandLists{ TOSTRING(
+			recordCommandLists) };
 
-		Utils::StaticVector<ID3D12CommandList*, recordCommandListsLength> id3d12CommandLists;
+		Utils::StaticVector<ID3D12CommandList*, recordCommandListsLength> id3d12CommandLists{ TOSTRING(
+			id3d12CommandLists) };
 
 		std::mutex submitCommandListMutex;
 

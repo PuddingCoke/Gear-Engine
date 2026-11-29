@@ -60,6 +60,9 @@ namespace Gear::Utils::Logger
 		//窄字符串
 		void packArgument(const std::string& arg);
 
+		//窄字符串视图
+		void packArgument(const std::string_view& arg);
+
 		//原生窄字符串
 		void packArgument(const char* arg);
 

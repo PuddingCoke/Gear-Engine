@@ -5,6 +5,8 @@
 
 #include <array>
 
+#include <string_view>
+
 #include "Log.h"
 
 namespace Gear::Utils
@@ -14,7 +16,7 @@ namespace Gear::Utils
 	{
 	public:
 
-		StaticVector();
+		explicit StaticVector(const std::string_view nameParam);
 
 		~StaticVector();
 
@@ -56,10 +58,13 @@ namespace Gear::Utils
 		std::array<T, N> arr;
 
 		size_t idx;
+
+		std::string_view name;
 	};
 
 	template<typename T, size_t N>
-	inline StaticVector<T, N>::StaticVector() : arr(), idx(0ull)
+	inline StaticVector<T, N>::StaticVector(const std::string_view nameParam) :
+		arr(), idx(0ull), name(nameParam)
 	{
 	}
 
@@ -101,12 +106,10 @@ namespace Gear::Utils
 	template<typename T, size_t N>
 	inline void StaticVector<T, N>::push(const T& t)
 	{
-#ifdef _DEBUG
 		if (idx >= N)
 		{
-			THROWLOG(LOGERROR() << "超出" << N << "的存储上限");
+			THROWLOG(LOGERROR() << "超出容器" << name << N << "的存储上限");
 		}
-#endif // _DEBUG
 
 		arr[idx++] = t;
 	}
@@ -150,12 +153,10 @@ namespace Gear::Utils
 	template<typename T, size_t N>
 	inline T& StaticVector<T, N>::front()
 	{
-#ifdef _DEBUG
 		if (idx == 0ull)
 		{
-			THROWLOG(LOGERROR() << "无法获取起始元素");
+			THROWLOG(LOGERROR() << "无法获取容器" << name << "的起始元素");
 		}
-#endif // _DEBUG
 
 		return arr[0];
 	}
@@ -163,12 +164,10 @@ namespace Gear::Utils
 	template<typename T, size_t N>
 	inline T& StaticVector<T, N>::back()
 	{
-#ifdef _DEBUG
 		if (idx == 0ull)
 		{
-			THROWLOG(LOGERROR() << "无法获取末尾元素");
+			THROWLOG(LOGERROR() << "无法获取容器" << name << "的末尾元素");
 		}
-#endif // _DEBUG
 
 		return arr[idx - 1ull];
 	}

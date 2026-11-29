@@ -63,7 +63,7 @@ private:
 
 	static constexpr size_t maxTextNum = 65536;
 
-	StaticVector<Text, maxTextNum> textArray;
+	StaticVector<Text, maxTextNum> textArray{ TOSTRING(textArray) };
 
 	struct Character
 	{

@@ -298,10 +298,10 @@ namespace Gear::Core
 		//这里有个假设，微软的官方文档说每个根签名最多有 64 个 DWORD
 		Utils::StaticVector<RootConstantBufferDesc,
 		                    D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perDescriptorDWORD>
-			rootConstantBufferDescs;
+			rootConstantBufferDescs{ TOSTRING(rootConstantBufferDescs) };
 
 		Utils::StaticVector<RenderTargetClearDesc, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
-			renderTargetClearDescs;
+			renderTargetClearDescs{ TOSTRING(renderTargetClearDescs) };
 
 		DepthStencilClearDesc depthStencilClearDesc;
 
