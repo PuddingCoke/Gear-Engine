@@ -71,7 +71,8 @@ namespace Gear::Core
 
 		//从数据创建缓冲
 		D3D12Resource::BufferPtr createBuffer(const void* const data,
-		                                      const uint64_t size,
+		                                      const uint64_t dataSize,
+		                                      const uint64_t bufferSize,
 		                                      const D3D12_RESOURCE_FLAGS resFlags);
 
 		//从文件创建纹理
@@ -87,11 +88,9 @@ namespace Gear::Core
 
 		//以下的方法用于创建高级资源
 
-		Resource::ImmutableCBufferPtr createImmutableCBuffer(const uint32_t size,
-		                                                     const void* const data);
+		Resource::ImmutableCBufferPtr createImmutableCBuffer(const uint32_t size, const void* const data);
 
-		Resource::DefaultCBufferPtr createDefaultCBuffer(const uint32_t size,
-		                                                 const void* const data);
+		Resource::DefaultCBufferPtr createDefaultCBuffer(const uint32_t size, const void* const data);
 
 		static Resource::DefaultCBufferPtr createDefaultCBuffer(const uint32_t size);
 
@@ -131,8 +130,7 @@ namespace Gear::Core
 			static_assert(N <= Resource::IndexTable::maxIndexNum);
 
 			//缓冲区的内容由索引表在第一次使用时上传
-			Resource::DefaultCBufferPtr cbuffer =
-				createDefaultCBuffer(Resource::IndexTable::byteSize);
+			Resource::DefaultCBufferPtr cbuffer = createDefaultCBuffer(Resource::IndexTable::byteSize);
 
 			return makeUnique<Resource::DefaultIndexTable>(std::move(cbuffer), descs);
 		}

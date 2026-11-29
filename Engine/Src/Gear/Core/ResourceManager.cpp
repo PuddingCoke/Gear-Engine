@@ -24,6 +24,29 @@ namespace Gear::Core
 {
 	namespace
 	{
+		//D3D12 常量缓冲视图要求字节大小是 256 的倍数，且不能超过 65536 字节
+		constexpr uint64_t cBufferAlignment = 256ull;
+
+		constexpr uint64_t cMaxCBufferSize = 65536ull;
+
+		uint64_t checkAndGetAlignedCBufferSize(const uint32_t size)
+		{
+			if (size == 0u)
+			{
+				THROWLOG(LOGERROR() << "常量缓冲的字节大小不能为 0");
+			}
+
+			const uint64_t alignedSize = Utils::Math::align(static_cast<uint64_t>(size), cBufferAlignment);
+
+			if (alignedSize > cMaxCBufferSize)
+			{
+				THROWLOG(LOGERROR() << "常量缓冲对齐后的字节大小不能超过" << cMaxCBufferSize << "字节，当前为"
+				                    << alignedSize << "字节");
+			}
+
+			return alignedSize;
+		}
+
 		//UpdateSubresources前半段：算footprint并把数据立刻写进上传堆
 		std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> writeUploadHeap(
 			ID3D12Resource* const destinationResource,
@@ -130,18 +153,35 @@ namespace Gear::Core
 	}
 
 	D3D12Resource::BufferPtr ResourceManager::createBuffer(const void* const data,
-	                                                       const uint64_t size,
+	                                                       const uint64_t dataSize,
+	                                                       const uint64_t bufferSize,
 	                                                       const D3D12_RESOURCE_FLAGS resFlags)
 	{
-		D3D12Resource::BufferPtr buffer = makeUnique<D3D12Resource::Buffer>(size, true, resFlags);
+		if (data == nullptr)
+		{
+			THROWLOG(LOGERROR() << "初始化数据指针不能为 nullptr");
+		}
 
-		UniquePtr<D3D12Resource::UploadHeap> uploadHeap = makeUnique<D3D12Resource::UploadHeap>(size);
+		if (dataSize == 0ull)
+		{
+			THROWLOG(LOGERROR() << "初始化数据的大小不能为 0");
+		}
 
-		uploadHeap->update(data, size);
+		if (dataSize > bufferSize)
+		{
+			THROWLOG(LOGERROR() << "初始化数据的大小不能大于 Buffer 的大小");
+		}
+
+		D3D12Resource::BufferPtr buffer = makeUnique<D3D12Resource::Buffer>(bufferSize, true, resFlags);
+
+		UniquePtr<D3D12Resource::UploadHeap> uploadHeap = makeUnique<D3D12Resource::UploadHeap>(dataSize);
+
+		uploadHeap->update(data, dataSize);
 
 		//uploadHeap由deferredRelease保管，生命周期覆盖到命令执行完毕
-		context->pushGraphicsCommand(makeLambdaCommand(
-			[buffer = buffer.get(), uploadHeap = uploadHeap.get(), size](GraphicsCommandExecuter& executer)
+		context->pushGraphicsCommand(makeLambdaCommand([buffer = buffer.get(),
+		                                                uploadHeap = uploadHeap.get(),
+		                                                dataSize](GraphicsCommandExecuter& executer)
 		{
 			D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();
 
@@ -149,7 +189,7 @@ namespace Gear::Core
 
 			commandList->flushResourceBarriers();
 
-			commandList->copyBufferRegion(buffer, 0, uploadHeap, 0, size);
+			commandList->copyBufferRegion(buffer, 0, uploadHeap, 0, dataSize);
 		}));
 
 		deferredRelease(std::move(uploadHeap));
@@ -422,7 +462,10 @@ namespace Gear::Core
 	Resource::ImmutableCBufferPtr ResourceManager::createImmutableCBuffer(const uint32_t size,
 	                                                                      const void* const data)
 	{
-		D3D12Resource::BufferPtr buffer = createBuffer(data, size, D3D12_RESOURCE_FLAG_NONE);
+		//常量缓冲的字节大小必须是 256 的倍数，这里自动向上对齐，多出的部分是填充
+		const uint64_t alignedSize = checkAndGetAlignedCBufferSize(size);
+
+		D3D12Resource::BufferPtr buffer = createBuffer(data, size, alignedSize, D3D12_RESOURCE_FLAG_NONE);
 
 		context->pushGraphicsCommand(
 			makeLambdaCommand([buffer = buffer.get()](GraphicsCommandExecuter& executer)
@@ -442,15 +485,21 @@ namespace Gear::Core
 	Resource::DefaultCBufferPtr ResourceManager::createDefaultCBuffer(const uint32_t size,
 	                                                                  const void* const data)
 	{
-		D3D12Resource::BufferPtr buffer = createBuffer(data, size, D3D12_RESOURCE_FLAG_NONE);
+		//常量缓冲的字节大小必须是 256 的倍数，这里自动向上对齐，多出的部分是填充
+		const uint64_t alignedSize = checkAndGetAlignedCBufferSize(size);
+
+		D3D12Resource::BufferPtr buffer = createBuffer(data, size, alignedSize, D3D12_RESOURCE_FLAG_NONE);
 
 		return makeUnique<Resource::DefaultCBuffer>(std::move(buffer));
 	}
 
 	Resource::DefaultCBufferPtr ResourceManager::createDefaultCBuffer(const uint32_t size)
 	{
+		//常量缓冲的字节大小必须是 256 的倍数，这里自动向上对齐，多出的部分是填充
+		const uint64_t alignedSize = checkAndGetAlignedCBufferSize(size);
+
 		D3D12Resource::BufferPtr buffer = makeUnique<D3D12Resource::Buffer>(
-			size, true, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
+			alignedSize, true, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
 
 		return makeUnique<Resource::DefaultCBuffer>(std::move(buffer));
 	}
@@ -489,7 +538,7 @@ namespace Gear::Core
 			resFlags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 		}
 
-		D3D12Resource::BufferPtr buffer = createBuffer(data, size, resFlags);
+		D3D12Resource::BufferPtr buffer = createBuffer(data, size, size, resFlags);
 
 		if (!cpuWritable && !createUAV)
 		{
@@ -568,7 +617,7 @@ namespace Gear::Core
 			resFlags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 		}
 
-		D3D12Resource::BufferPtr buffer = createBuffer(data, size, resFlags);
+		D3D12Resource::BufferPtr buffer = createBuffer(data, size, size, resFlags);
 
 		if (!cpuWritable && !createUAV)
 		{
@@ -646,7 +695,7 @@ namespace Gear::Core
 			resFlags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 		}
 
-		D3D12Resource::BufferPtr buffer = createBuffer(data, size, resFlags);
+		D3D12Resource::BufferPtr buffer = createBuffer(data, size, size, resFlags);
 
 		if (!cpuWritable && !createUAV)
 		{
@@ -1041,8 +1090,8 @@ namespace Gear::Core
 		Resource::RenderTextureView* cubeMap = nullptr;
 
 		{
-			Resource::RenderTextureViewPtr cubeMapRet = createGraphicsTexture(
-				texturecubeResolution, texturecubeResolution, resFormat, 6, 1, true);
+			Resource::RenderTextureViewPtr cubeMapRet =
+				createGraphicsTexture(texturecubeResolution, texturecubeResolution, resFormat, 6, 1, true);
 
 			cubeMap = cubeMapRet.get();
 

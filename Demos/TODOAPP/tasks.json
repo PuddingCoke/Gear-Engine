@@ -1,8 +1,6 @@
 [
   "_DEBUG宏块下的if检查要考虑下是否去除ifdef _DEBUG",
   "GraphicsCommandExecuter优化，包括状态转变析取和 SetRenderTargetCommand 优化",
-  "IndexTable 优化",
-  "DefaultCBuffer 内部对齐",
   "Utils::StaticVector 加名字成员用于调试",
   "TextBatch & PrimitiveBatch",
   "开场动画，视频解码框架",
