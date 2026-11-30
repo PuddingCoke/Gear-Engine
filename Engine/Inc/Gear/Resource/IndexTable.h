@@ -7,6 +7,8 @@
 
 #include <Gear/Core/D3D12Resource/UploadHeap.h>
 
+#include <Gear/Utils/StaticVector.h>
+
 #include "ResourceBase.h"
 
 namespace Gear::Resource
@@ -82,7 +84,7 @@ namespace Gear::Resource
 
 	private:
 
-		std::vector<ShaderResourceDesc> shaderResourceDescs;
+		Utils::StaticVector<ShaderResourceDesc, maxIndexNum> shaderResourceDescs{ TOSTRING(shaderResourceDescs) };
 
 		bool userUpdate;
 

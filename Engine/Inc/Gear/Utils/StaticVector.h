@@ -3,6 +3,8 @@
 #ifndef _GEAR_UTILS_STATICVECTOR_H_
 #define _GEAR_UTILS_STATICVECTOR_H_
 
+#include <algorithm>
+
 #include <array>
 
 #include <string_view>
@@ -35,7 +37,13 @@ namespace Gear::Utils
 		//容器的总字节大小
 		static size_t totalByteSize();
 
+		void assign(const T* const begin, const T* const end);
+
 		void push(const T& t);
+
+		void set(const size_t index, const T& t);
+
+		void pop();
 
 		void clear();
 
@@ -104,6 +112,26 @@ namespace Gear::Utils
 	}
 
 	template<typename T, size_t N>
+	inline void StaticVector<T, N>::assign(const T* const begin, const T* const end)
+	{
+		if (begin > end)
+		{
+			THROWLOG(LOGERROR() << "起始位置大于结束位置");
+		}
+
+		const size_t count = static_cast<size_t>(end - begin);
+
+		if (count > N)
+		{
+			THROWLOG(LOGERROR() << "元素数量" << count << "超出容器" << name << N << "的存储上限");
+		}
+
+		std::copy(begin, end, arr.begin());
+
+		idx = count;
+	}
+
+	template<typename T, size_t N>
 	inline void StaticVector<T, N>::push(const T& t)
 	{
 		if (idx >= N)
@@ -112,6 +140,28 @@ namespace Gear::Utils
 		}
 
 		arr[idx++] = t;
+	}
+
+	template<typename T, size_t N>
+	inline void StaticVector<T, N>::set(const size_t index, const T& t)
+	{
+		if (index >= size())
+		{
+			THROWLOG(LOGERROR() << "索引" << index << "越界，" << name << "容器当前大小为" << size());
+		}
+
+		arr[index] = t;
+	}
+
+	template<typename T, size_t N>
+	inline void StaticVector<T, N>::pop()
+	{
+		if (idx == 0)
+		{
+			THROWLOG(LOGERROR() << "容器" << name << "为空");
+		}
+
+		idx--;
 	}
 
 	template<typename T, size_t N>
