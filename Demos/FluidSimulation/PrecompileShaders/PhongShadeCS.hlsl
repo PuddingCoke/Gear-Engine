@@ -1,6 +1,12 @@
 #include"Common.hlsli"
 
-cbuffer SimulationParam : register(USER_GLOBAL_CBUFFER)
+cbuffer TextureIndices : register(PER_INVOKE_CONSTANTS)
+{
+    uint colorTexIndex;
+    uint diffuseTexIndex;
+}
+
+cbuffer SimulationParam : register(PER_INVOKE_CBUFFER)
 {
     float2 pos;
     float2 posDelta;
@@ -16,12 +22,6 @@ cbuffer SimulationParam : register(USER_GLOBAL_CBUFFER)
     float kA;
     float kD;
     float bumpScale;
-}
-
-cbuffer TextureIndices : register(PER_INVOKE_CONSTANTS)
-{
-    uint colorTexIndex;
-    uint diffuseTexIndex;
 }
 
 static Texture2D<float4> colorTex = ResourceDescriptorHeap[colorTexIndex];

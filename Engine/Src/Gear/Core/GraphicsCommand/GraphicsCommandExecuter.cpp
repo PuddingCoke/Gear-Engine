@@ -320,15 +320,6 @@ namespace Gear::Core
 		commandList->setScissorRects(1, &rt);
 	}
 
-	void GraphicsCommandExecuter::setAllShaderResources(const uint64_t allShaderResourceDescPtrOffset,
-	                                                    const uint32_t numAllShaderResourceDesc,
-	                                                    const uint32_t stateToOverride)
-	{
-		setShaderResources(allShaderResourceDescs.data() + allShaderResourceDescPtrOffset,
-		                   numAllShaderResourceDesc,
-		                   stateToOverride);
-	}
-
 	void GraphicsCommandExecuter::setPixelShaderResources(const uint64_t pixelShaderResourceDescPtrOffset,
 	                                                      const uint32_t numPixelShaderResourceDesc)
 	{
@@ -467,8 +458,6 @@ namespace Gear::Core
 			shaderConstants[i].clear();
 		}
 
-		allShaderResourceDescs.clear();
-
 		pixelShaderResourceDescs.clear();
 
 		nonPixelShaderResourceDescs.clear();
@@ -533,11 +522,6 @@ namespace Gear::Core
 		return shaderConstants[static_cast<uint32_t>(shaderType)].size();
 	}
 
-	uint64_t GraphicsCommandExecuter::getAllShaderResourceDescsWriteLocation() const
-	{
-		return allShaderResourceDescs.size();
-	}
-
 	uint64_t GraphicsCommandExecuter::getPixelShaderResourceDescsWriteLocation() const
 	{
 		return pixelShaderResourceDescs.size();
@@ -579,11 +563,6 @@ namespace Gear::Core
 	{
 		shaderConstants[static_cast<uint32_t>(shaderType)].insert(
 			shaderConstants[static_cast<uint32_t>(shaderType)].end(), srcBegin, srcBegin + count);
-	}
-
-	void GraphicsCommandExecuter::pushAllShaderResourceDesc(const Resource::ShaderResourceDesc& desc)
-	{
-		allShaderResourceDescs.push_back(desc.transitionDesc);
 	}
 
 	void GraphicsCommandExecuter::pushPixelShaderResourceDesc(const Resource::ShaderResourceDesc& desc)

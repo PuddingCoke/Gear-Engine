@@ -120,8 +120,6 @@ namespace Gear::Core
 
 		void setCSConstants(const uint32_t numValues, const void* const data, uint32_t& offset);
 
-		void setGlobalConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
-
 		void setVSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
 
 		void setHSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
@@ -133,8 +131,6 @@ namespace Gear::Core
 		void setPSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
 
 		void setCSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
-
-		void setGlobalConstantBuffer(Resource::IndexTable& indexTable);
 
 		void setVSConstantBuffer(Resource::IndexTable& indexTable);
 
@@ -299,8 +295,6 @@ namespace Gear::Core
 		uint64_t renderTargetFormatsPtrOffset;
 
 		uint64_t vertexBufferViewsPtrOffset;
-
-		uint64_t allShaderResourceDescPtrOffset;
 
 		uint64_t pixelShaderResourceDescPtrOffset;
 
@@ -628,15 +622,7 @@ namespace Gear::Core
 	template<D3D12Core::ShaderType ShaderType>
 	void GraphicsContext::setShaderConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
 	{
-		if constexpr (ShaderType == D3D12Core::ShaderType::ALL)
-		{
-			auto* const command = SetAllShaderConstantBufferCommand::acquire();
-
-			command->set(constantBuffer);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
+		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
 			auto* const command = SetVSConstantBufferCommand::acquire();
 
@@ -710,14 +696,7 @@ namespace Gear::Core
 
 		const uint64_t numShaderResourceDescs = indexTable.getNumShaderResourceDescs();
 
-		if constexpr (ShaderType == D3D12Core::ShaderType::ALL)
-		{
-			for (uint64_t i = 0; i < numShaderResourceDescs; i++)
-			{
-				graphicsCommandExecuter->pushAllShaderResourceDesc(shaderResourceDescs[i]);
-			}
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
+		if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
 		{
 			for (uint64_t i = 0; i < numShaderResourceDescs; i++)
 			{
@@ -732,15 +711,7 @@ namespace Gear::Core
 			}
 		}
 
-		if constexpr (ShaderType == D3D12Core::ShaderType::ALL)
-		{
-			auto* const command = SetAllShaderIndexTableCommand::acquire();
-
-			command->set(indexTable);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
+		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
 			auto* const command = SetVSIndexTableCommand::acquire();
 

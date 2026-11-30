@@ -1,6 +1,13 @@
 #include"Common.hlsli"
 
-cbuffer SimulationParam : register(USER_GLOBAL_CBUFFER)
+cbuffer TextureIndices : register(PER_INVOKE_CONSTANTS)
+{
+    uint divergenceTexIndex;
+    uint pressureReadTexIndex;
+    uint pressureWriteTexIndex;
+};
+
+cbuffer SimulationParam : register(PER_INVOKE_CBUFFER)
 {
     float2 pos;
     float2 posDelta;
@@ -14,13 +21,6 @@ cbuffer SimulationParam : register(USER_GLOBAL_CBUFFER)
     float vorticityIntensity;
     float splatRadius;
 }
-
-cbuffer TextureIndices : register(PER_INVOKE_CONSTANTS)
-{
-    uint divergenceTexIndex;
-    uint pressureReadTexIndex;
-    uint pressureWriteTexIndex;
-};
 
 static Texture2D<float> divergenceTex = ResourceDescriptorHeap[divergenceTexIndex];
 

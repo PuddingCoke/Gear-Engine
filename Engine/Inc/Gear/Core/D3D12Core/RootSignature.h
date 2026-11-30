@@ -39,8 +39,6 @@ namespace Gear::Core::D3D12Core
 
 		static uint32_t getEngineGlobalConstantBufferParameterIndex();
 
-		static uint32_t getUserGlobalConstantBufferParameterIndex();
-
 		uint32_t getVSConstantsParameterIndex() const;
 
 		uint32_t getVSConstantBufferParameterIndex() const;

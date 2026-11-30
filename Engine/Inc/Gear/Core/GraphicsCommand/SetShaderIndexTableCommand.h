@@ -30,8 +30,6 @@ namespace Gear
 			Resource::IndexTable* indexTable;
 		};
 
-		using SetAllShaderIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::ALL>;
-
 		using SetVSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::VERTEX>;
 
 		using SetHSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::HULL>;

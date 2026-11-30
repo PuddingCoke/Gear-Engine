@@ -27,8 +27,6 @@ namespace Gear::Core
 		const Resource::ImmutableCBuffer* immutableCBuffer;
 	};
 
-	using SetAllShaderConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::ALL>;
-
 	using SetVSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::VERTEX>;
 
 	using SetHSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::HULL>;

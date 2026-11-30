@@ -102,10 +102,6 @@ namespace Gear::Core
 		template<D3D12Core::ShaderType ShaderType>
 		void setConstantBuffer(Resource::IndexTable& indexTable);
 
-		void setAllShaderResources(const uint64_t allShaderResourceDescPtrOffset,
-		                           const uint32_t numAllShaderResourceDesc,
-		                           const uint32_t stateToOverride = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
-
 		void setPixelShaderResources(const uint64_t pixelShaderResourceDescPtrOffset,
 		                             const uint32_t numPixelShaderResourceDesc);
 
@@ -154,8 +150,6 @@ namespace Gear::Core
 
 		uint64_t getShaderConstantsWriteLocation(const D3D12Core::ShaderType shaderType) const;
 
-		uint64_t getAllShaderResourceDescsWriteLocation() const;
-
 		uint64_t getPixelShaderResourceDescsWriteLocation() const;
 
 		uint64_t getNonPixelShaderResourceDescsWriteLocation() const;
@@ -173,8 +167,6 @@ namespace Gear::Core
 		void pushShaderConstants(const D3D12Core::ShaderType shaderType,
 		                         const uint32_t* const srcBegin,
 		                         const uint32_t count);
-
-		void pushAllShaderResourceDesc(const Resource::ShaderResourceDesc& desc);
 
 		void pushPixelShaderResourceDesc(const Resource::ShaderResourceDesc& desc);
 
@@ -347,9 +339,6 @@ namespace Gear::Core
 		//缓存一帧需要的所有着色器常量
 		std::vector<uint32_t> shaderConstants[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
-		//按 Draw/Dispatch Call 顺序缓存一帧需要状态转变的像素同时又是非像素着色器资源
-		std::vector<Resource::ShaderResourceDesc::TransitionDesc> allShaderResourceDescs;
-
 		//按 Draw/Dispatch Call 顺序缓存一帧需要状态转变的像素着色器资源
 		std::vector<Resource::ShaderResourceDesc::TransitionDesc> pixelShaderResourceDescs;
 
@@ -440,11 +429,7 @@ namespace Gear::Core
 
 		uint32_t rootParameterIndex = 0;
 
-		if constexpr (ShaderType == D3D12Core::ShaderType::ALL)
-		{
-			rootParameterIndex = D3D12Core::RootSignature::getUserGlobalConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
+		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
 			rootParameterIndex = getGraphicsRootSignature()->getVSConstantBufferParameterIndex();
 		}
@@ -534,11 +519,7 @@ namespace Gear::Core
 
 		uint32_t rootParameterIndex = 0;
 
-		if constexpr (ShaderType == D3D12Core::ShaderType::ALL)
-		{
-			rootParameterIndex = D3D12Core::RootSignature::getUserGlobalConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
+		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
 			rootParameterIndex = getGraphicsRootSignature()->getVSConstantBufferParameterIndex();
 		}

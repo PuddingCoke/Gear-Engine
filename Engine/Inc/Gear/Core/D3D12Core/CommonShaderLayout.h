@@ -42,7 +42,6 @@ namespace Gear
 				constexpr struct ShaderGlobalParameterIndices
 				{
 					uint32_t engineGlobalCBufferParameterIndex = 0;
-					uint32_t userGlobalCBufferParameterIndex = 1;
 				}globalParameterIndices;
 
 				struct ShaderLocalParameterIndices
@@ -52,9 +51,8 @@ namespace Gear
 				};
 
 				constexpr uint32_t engineGlobalCBufferRegister = 0;
-				constexpr uint32_t userGlobalCBufferRegister = 1;
-				constexpr uint32_t perInvokeConstantsRegister = 2;
-				constexpr uint32_t perInvokeCBufferRegister = 3;
+				constexpr uint32_t perInvokeConstantsRegister = 1;
+				constexpr uint32_t perInvokeCBufferRegister = 2;
 			}
 		}
 	}

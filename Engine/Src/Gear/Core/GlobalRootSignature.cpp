@@ -108,7 +108,7 @@ namespace Gear::Core::GlobalRootSignature
 			samplerDesc[6].MaxLOD = D3D12_FLOAT32_MAX;
 		}
 
-		//总计 48 DWORDS
+		//总计 46 DWORDS
 		basicShaderRootSignature = makeUnique<D3D12Core::RootSignature>(
 			8u,
 			0u,
@@ -133,7 +133,7 @@ namespace Gear::Core::GlobalRootSignature
 
 		LOGSUCCESS() << "创建" << COLORIZEVAR(basicShaderRootSignature);
 
-		//总计 56 DWORDS
+		//总计 54 DWORDS
 		tessellationRootSignature = makeUnique<D3D12Core::RootSignature>(
 			4u,
 			4u,
@@ -156,7 +156,7 @@ namespace Gear::Core::GlobalRootSignature
 
 		LOGSUCCESS() << "创建" << COLORIZEVAR(tessellationRootSignature);
 
-		//总计 54 DWORDS
+		//总计 52 DWORDS
 		geometryShaderRootSignature = makeUnique<D3D12Core::RootSignature>(
 			8u,
 			0u,
@@ -180,7 +180,7 @@ namespace Gear::Core::GlobalRootSignature
 
 		LOGSUCCESS() << "创建" << COLORIZEVAR(geometryShaderRootSignature);
 
-		//总计 58 DWORDS
+		//总计 56 DWORDS
 		allGraphicsShaderRootSignature = makeUnique<D3D12Core::RootSignature>(
 			4u,
 			4u,
@@ -202,7 +202,7 @@ namespace Gear::Core::GlobalRootSignature
 
 		LOGSUCCESS() << "创建" << COLORIZEVAR(allGraphicsShaderRootSignature);
 
-		//总计 38 DWORDS
+		//总计 36 DWORDS
 		computeShaderRootSignature =
 			makeUnique<D3D12Core::RootSignature>(0u,
 		                                         0u,

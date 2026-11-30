@@ -90,13 +90,6 @@ namespace Gear::Core::D3D12Core
 			D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE,
 			D3D12_SHADER_VISIBILITY_ALL);
 
-		//由用户决定的所有着色器可见的全局常量缓冲
-		rootParameters[rootParameterIndex++].InitAsConstantBufferView(
-			CommonShaderLayout::userGlobalCBufferRegister,
-			0,
-			D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE,
-			D3D12_SHADER_VISIBILITY_ALL);
-
 		{
 			auto getShaderVisibility = [](const ShaderType shaderType)
 			{
@@ -251,11 +244,6 @@ namespace Gear::Core::D3D12Core
 	uint32_t RootSignature::getEngineGlobalConstantBufferParameterIndex()
 	{
 		return CommonShaderLayout::globalParameterIndices.engineGlobalCBufferParameterIndex;
-	}
-
-	uint32_t RootSignature::getUserGlobalConstantBufferParameterIndex()
-	{
-		return CommonShaderLayout::globalParameterIndices.userGlobalCBufferParameterIndex;
 	}
 
 	uint32_t RootSignature::getVSConstantsParameterIndex() const

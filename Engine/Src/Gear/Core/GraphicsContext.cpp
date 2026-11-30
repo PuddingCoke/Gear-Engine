@@ -98,11 +98,6 @@ namespace Gear::Core
 		setShaderConstants<D3D12Core::ShaderType::COMPUTE>(numValues, data, offset);
 	}
 
-	void GraphicsContext::setGlobalConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
-	{
-		setShaderConstantBuffer<D3D12Core::ShaderType::ALL>(constantBuffer);
-	}
-
 	void GraphicsContext::setVSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::VERTEX>(constantBuffer);
@@ -131,11 +126,6 @@ namespace Gear::Core
 	void GraphicsContext::setCSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::COMPUTE>(constantBuffer);
-	}
-
-	void GraphicsContext::setGlobalConstantBuffer(Resource::IndexTable& indexTable)
-	{
-		setShaderConstantBuffer<D3D12Core::ShaderType::ALL>(indexTable);
 	}
 
 	void GraphicsContext::setVSConstantBuffer(Resource::IndexTable& indexTable)
@@ -388,10 +378,6 @@ namespace Gear::Core
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
 
-		const uint32_t numAllShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation() -
-		                          allShaderResourceDescPtrOffset);
-
 		const uint32_t numPixelShaderResourceDesc =
 			static_cast<uint32_t>(graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation() -
 		                          pixelShaderResourceDescPtrOffset);
@@ -402,9 +388,7 @@ namespace Gear::Core
 
 		auto* const command = DrawCommand::acquire();
 
-		command->set(allShaderResourceDescPtrOffset,
-		             numAllShaderResourceDesc,
-		             pixelShaderResourceDescPtrOffset,
+		command->set(pixelShaderResourceDescPtrOffset,
 		             numPixelShaderResourceDesc,
 		             nonPixelShaderResourceDescPtrOffset,
 		             numNonPixelShaderResourceDesc,
@@ -414,8 +398,6 @@ namespace Gear::Core
 		             startInstanceLocation);
 
 		pushGraphicsCommand(command);
-
-		allShaderResourceDescPtrOffset = graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation();
 
 		pixelShaderResourceDescPtrOffset =
 			graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation();
@@ -452,10 +434,6 @@ namespace Gear::Core
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
 
-		const uint32_t numAllShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation() -
-		                          allShaderResourceDescPtrOffset);
-
 		const uint32_t numPixelShaderResourceDesc =
 			static_cast<uint32_t>(graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation() -
 		                          pixelShaderResourceDescPtrOffset);
@@ -466,9 +444,7 @@ namespace Gear::Core
 
 		auto* const command = DrawIndexedCommand::acquire();
 
-		command->set(allShaderResourceDescPtrOffset,
-		             numAllShaderResourceDesc,
-		             pixelShaderResourceDescPtrOffset,
+		command->set(pixelShaderResourceDescPtrOffset,
 		             numPixelShaderResourceDesc,
 		             nonPixelShaderResourceDescPtrOffset,
 		             numNonPixelShaderResourceDesc,
@@ -479,8 +455,6 @@ namespace Gear::Core
 		             startInstanceLocation);
 
 		pushGraphicsCommand(command);
-
-		allShaderResourceDescPtrOffset = graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation();
 
 		pixelShaderResourceDescPtrOffset =
 			graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation();
@@ -498,27 +472,19 @@ namespace Gear::Core
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
 
-		const uint32_t numAllShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation() -
-		                          allShaderResourceDescPtrOffset);
-
 		const uint32_t numNonPixelShaderResourceDesc =
 			static_cast<uint32_t>(graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation() -
 		                          nonPixelShaderResourceDescPtrOffset);
 
 		auto* const command = DispatchGrpCommand::acquire();
 
-		command->set(allShaderResourceDescPtrOffset,
-		             numAllShaderResourceDesc,
-		             nonPixelShaderResourceDescPtrOffset,
+		command->set(nonPixelShaderResourceDescPtrOffset,
 		             numNonPixelShaderResourceDesc,
 		             threadGroupCountX,
 		             threadGroupCountY,
 		             threadGroupCountZ);
 
 		pushGraphicsCommand(command);
-
-		allShaderResourceDescPtrOffset = graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation();
 
 		nonPixelShaderResourceDescPtrOffset =
 			graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation();
@@ -533,27 +499,19 @@ namespace Gear::Core
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
 
-		const uint32_t numAllShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation() -
-		                          allShaderResourceDescPtrOffset);
-
 		const uint32_t numNonPixelShaderResourceDesc =
 			static_cast<uint32_t>(graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation() -
 		                          nonPixelShaderResourceDescPtrOffset);
 
 		auto* const command = DispatchDimCommand::acquire();
 
-		command->set(allShaderResourceDescPtrOffset,
-		             numAllShaderResourceDesc,
-		             nonPixelShaderResourceDescPtrOffset,
+		command->set(nonPixelShaderResourceDescPtrOffset,
 		             numNonPixelShaderResourceDesc,
 		             dispatchThreadCountX,
 		             dispatchThreadCountY,
 		             dispatchThreadCountZ);
 
 		pushGraphicsCommand(command);
-
-		allShaderResourceDescPtrOffset = graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation();
 
 		nonPixelShaderResourceDescPtrOffset =
 			graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation();
@@ -591,8 +549,6 @@ namespace Gear::Core
 		renderTargetFormatsPtrOffset = graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
 
 		vertexBufferViewsPtrOffset = graphicsCommandExecuter->getVertexBufferViewsWriteLocation();
-
-		allShaderResourceDescPtrOffset = graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation();
 
 		pixelShaderResourceDescPtrOffset =
 			graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation();

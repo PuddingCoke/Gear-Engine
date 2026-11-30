@@ -1,7 +1,6 @@
 #define ENGINE_GLOBAL_CBUFFER b0
-#define USER_GLOBAL_CBUFFER b1
-#define PER_INVOKE_CONSTANTS b2
-#define PER_INVOKE_CBUFFER b3
+#define PER_INVOKE_CONSTANTS b1
+#define PER_INVOKE_CBUFFER b2
 
 struct PerframeResource
 {
