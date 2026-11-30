@@ -130,6 +130,8 @@ namespace Gear::Core
 	}
 
 	void GraphicsCommandExecuter::setRenderTargets(const uint64_t renderTargetDescsPtrOffset,
+	                                               const uint64_t renderTargetHandlesPtrOffset,
+	                                               const uint64_t renderTargetFormatsPtrOffset,
 	                                               const uint32_t numRenderTargets,
 	                                               const Resource::DepthStencilDesc& depthStencil)
 	{
@@ -140,72 +142,70 @@ namespace Gear::Core
 
 		switchGraphicsPipelineState = true;
 
-		transientNumRTV = numRenderTargets;
+		cachedRenderTargetFormatsPtrOffset = renderTargetFormatsPtrOffset;
+
+		cachedNumRenderTargets = numRenderTargets;
 
 		for (uint32_t i = 0; i < numRenderTargets; i++)
 		{
-			transientRTVHandles[i] = renderTargetDescs[renderTargetDescsPtrOffset + i].rtvHandle;
-
-			transientRTVFormats[i] = renderTargetDescs[renderTargetDescsPtrOffset + i].rtvFormat;
-
 			setResourceState(renderTargetDescs[renderTargetDescsPtrOffset + i]);
 		}
 
 		if (numRenderTargets)
 		{
-			if (depthStencil.texture)
+			if (depthStencil.transitionDesc.texture)
 			{
-				setResourceState(depthStencil);
+				setResourceState(depthStencil.transitionDesc);
 
 				depthStencilClearDesc.setHandle(depthStencil.dsvHandle);
 
-				transientDSVFormat = depthStencil.dsvFormat;
+				cachedDepthStencilFormat = depthStencil.dsvFormat;
 
-				commandList->setRenderTargets(static_cast<uint32_t>(transientNumRTV),
-				                              transientRTVHandles.data(),
+				commandList->setRenderTargets(static_cast<uint32_t>(cachedNumRenderTargets),
+				                              renderTargetHandles.data() + renderTargetHandlesPtrOffset,
 				                              FALSE,
 				                              &(depthStencil.dsvHandle));
 			}
 			else
 			{
-				transientDSVFormat = FMT::UNKNOWN;
+				cachedDepthStencilFormat = FMT::UNKNOWN;
 
-				commandList->setRenderTargets(
-					static_cast<uint32_t>(transientNumRTV), transientRTVHandles.data(), FALSE, nullptr);
+				commandList->setRenderTargets(static_cast<uint32_t>(cachedNumRenderTargets),
+				                              renderTargetHandles.data() + renderTargetHandlesPtrOffset,
+				                              FALSE,
+				                              nullptr);
 			}
 		}
 		else
 		{
-			if (depthStencil.texture == nullptr)
+			if (depthStencil.transitionDesc.texture == nullptr)
 			{
 				THROWLOG(LOGERROR() << "无法绑定空的深度模板缓冲");
 			}
 
-			setResourceState(depthStencil);
+			setResourceState(depthStencil.transitionDesc);
 
 			depthStencilClearDesc.setHandle(depthStencil.dsvHandle);
 
 			switchGraphicsPipelineState = true;
 
-			transientNumRTV = 0;
-
-			transientDSVFormat = depthStencil.dsvFormat;
+			cachedDepthStencilFormat = depthStencil.dsvFormat;
 
 			commandList->setRenderTargets(0, nullptr, FALSE, &depthStencil.dsvHandle);
 		}
 	}
 
-	void GraphicsCommandExecuter::setDefRenderTarget()
+	void GraphicsCommandExecuter::setDefRenderTarget(const uint64_t renderTargetFormatsPtrOffset)
 	{
 		commandList->setDefRenderTarget();
 
 		switchGraphicsPipelineState = true;
 
-		transientNumRTV = 1;
+		cachedRenderTargetFormatsPtrOffset = renderTargetFormatsPtrOffset;
 
-		transientRTVFormats[0] = Graphics::backBufferFormat;
+		cachedNumRenderTargets = 1;
 
-		transientDSVFormat = FMT::UNKNOWN;
+		cachedDepthStencilFormat = FMT::UNKNOWN;
 	}
 
 	void GraphicsCommandExecuter::clearDefRenderTarget(const float clearValue[4]) const
@@ -225,7 +225,7 @@ namespace Gear::Core
 	{
 		clearRenderTarget(desc, clearValue);
 
-		setResourceState(desc);
+		setResourceState(desc.transitionDesc);
 
 		commandList->flushResourceBarriers();
 
@@ -244,7 +244,7 @@ namespace Gear::Core
 	                                                       const float depth,
 	                                                       const uint8_t stencil)
 	{
-		setResourceState(desc);
+		setResourceState(desc.transitionDesc);
 
 		commandList->flushResourceBarriers();
 
@@ -256,6 +256,7 @@ namespace Gear::Core
 	}
 
 	void GraphicsCommandExecuter::setVertexBuffers(const uint64_t vertexBufferDescsPtrOffset,
+	                                               const uint64_t vertexBufferViewsPtrOffset,
 	                                               const uint32_t numVertexBuffers,
 	                                               const uint32_t startSlot)
 	{
@@ -266,17 +267,16 @@ namespace Gear::Core
 
 		for (uint32_t i = 0; i < numVertexBuffers; i++)
 		{
-			transientVBViews[i] = vertexBufferDescs[vertexBufferDescsPtrOffset + i].vbv;
-
 			setResourceState(vertexBufferDescs[vertexBufferDescsPtrOffset + i]);
 		}
 
-		commandList->setVertexBuffers(startSlot, numVertexBuffers, transientVBViews.data());
+		commandList->setVertexBuffers(
+			startSlot, numVertexBuffers, vertexBufferViews.data() + vertexBufferViewsPtrOffset);
 	}
 
 	void GraphicsCommandExecuter::setIndexBuffer(const Resource::IndexBufferDesc& indexBuffer)
 	{
-		setResourceState(indexBuffer);
+		setResourceState(indexBuffer.transitionDesc);
 
 		commandList->setIndexBuffer(&indexBuffer.ibv);
 	}
@@ -287,7 +287,7 @@ namespace Gear::Core
 		{
 			primitiveTopology = topology;
 
-			transientPrimitiveTopologyType = primitiveTopologyTypeTable[topology];
+			cachedPrimitiveTopologyType = primitiveTopologyTypeTable[topology];
 
 			switchGraphicsPipelineState = true;
 
@@ -398,18 +398,18 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UAVClearDesc& desc,
 	                                                   const float values[4])
 	{
-		D3D12Resource::D3D12ResourceBase* resource = setResourceState(desc);
+		setResourceState(desc.transitionDesc);
 
 		commandList->flushTransitionResources();
 
-		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(resource->getResource()));
+		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(desc.resource));
 
 		commandList->flushResourceBarriers();
 
 		commandList->clearUnorderedAccessFloat(
-			desc.viewGPUHandle, desc.viewCPUHandle, resource->getResource(), values, 0, nullptr);
+			desc.viewGPUHandle, desc.viewCPUHandle, desc.resource, values, 0, nullptr);
 
-		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(resource->getResource()));
+		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(desc.resource));
 
 		commandList->flushResourceBarriers();
 	}
@@ -417,18 +417,18 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UAVClearDesc& desc,
 	                                                   const uint32_t values[4])
 	{
-		D3D12Resource::D3D12ResourceBase* resource = setResourceState(desc);
+		setResourceState(desc.transitionDesc);
 
 		commandList->flushTransitionResources();
 
-		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(resource->getResource()));
+		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(desc.resource));
 
 		commandList->flushResourceBarriers();
 
 		commandList->clearUnorderedAccessUint(
-			desc.viewGPUHandle, desc.viewCPUHandle, resource->getResource(), values, 0, nullptr);
+			desc.viewGPUHandle, desc.viewCPUHandle, desc.resource, values, 0, nullptr);
 
-		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(resource->getResource()));
+		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(desc.resource));
 
 		commandList->flushResourceBarriers();
 	}
@@ -446,13 +446,21 @@ namespace Gear::Core
 			                    << "为真，是否未调用 draw/drawIndexed ？");
 		}
 
-		transientNumRTV = 0u;
+		cachedRenderTargetFormatsPtrOffset = 0ull;
 
-		transientDSVFormat = FMT::UNKNOWN;
+		cachedNumRenderTargets = 0u;
 
-		transientPrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED;
+		cachedDepthStencilFormat = FMT::UNKNOWN;
+
+		cachedPrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED;
 
 		resetTrackedStates();
+
+		renderTargetHandles.clear();
+
+		renderTargetFormats.clear();
+
+		vertexBufferViews.clear();
 
 		for (uint32_t i = 0; i < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); i++)
 		{
@@ -504,6 +512,21 @@ namespace Gear::Core
 		return commandList.get();
 	}
 
+	uint64_t GraphicsCommandExecuter::getRenderTargetHandlesWriteLocation() const
+	{
+		return renderTargetHandles.size();
+	}
+
+	uint64_t GraphicsCommandExecuter::getRenderTargetFormatsWriteLocation() const
+	{
+		return renderTargetFormats.size();
+	}
+
+	uint64_t GraphicsCommandExecuter::getVertexBufferViewsWriteLocation() const
+	{
+		return vertexBufferViews.size();
+	}
+
 	uint64_t GraphicsCommandExecuter::getShaderConstantsWriteLocation(
 		const D3D12Core::ShaderType shaderType) const
 	{
@@ -535,6 +558,21 @@ namespace Gear::Core
 		return vertexBufferDescs.size();
 	}
 
+	void GraphicsCommandExecuter::pushRenderTargetHandle(const D3D12_CPU_DESCRIPTOR_HANDLE handle)
+	{
+		renderTargetHandles.push_back(handle);
+	}
+
+	void GraphicsCommandExecuter::pushRenderTargetFormat(const DXGI_FORMAT format)
+	{
+		renderTargetFormats.push_back(format);
+	}
+
+	void GraphicsCommandExecuter::pushVertexBufferView(const D3D12_VERTEX_BUFFER_VIEW& view)
+	{
+		vertexBufferViews.push_back(view);
+	}
+
 	void GraphicsCommandExecuter::pushShaderConstants(const D3D12Core::ShaderType shaderType,
 	                                                  const uint32_t* const srcBegin,
 	                                                  const uint32_t count)
@@ -545,27 +583,27 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::pushAllShaderResourceDesc(const Resource::ShaderResourceDesc& desc)
 	{
-		allShaderResourceDescs.push_back(desc);
+		allShaderResourceDescs.push_back(desc.transitionDesc);
 	}
 
 	void GraphicsCommandExecuter::pushPixelShaderResourceDesc(const Resource::ShaderResourceDesc& desc)
 	{
-		pixelShaderResourceDescs.push_back(desc);
+		pixelShaderResourceDescs.push_back(desc.transitionDesc);
 	}
 
 	void GraphicsCommandExecuter::pushNonPixelShaderResourceDesc(const Resource::ShaderResourceDesc& desc)
 	{
-		nonPixelShaderResourceDescs.push_back(desc);
+		nonPixelShaderResourceDescs.push_back(desc.transitionDesc);
 	}
 
 	void GraphicsCommandExecuter::pushRenderTargetDesc(const Resource::RenderTargetDesc& desc)
 	{
-		renderTargetDescs.push_back(desc);
+		renderTargetDescs.push_back(desc.transitionDesc);
 	}
 
 	void GraphicsCommandExecuter::pushVertexBufferDesc(const Resource::VertexBufferDesc& desc)
 	{
-		vertexBufferDescs.push_back(desc);
+		vertexBufferDescs.push_back(desc.transitionDesc);
 	}
 
 	void GraphicsCommandExecuter::resetPipelineState()
@@ -599,13 +637,14 @@ namespace Gear::Core
 		}
 	}
 
-	void GraphicsCommandExecuter::setShaderResources(const Resource::ShaderResourceDesc* const descs,
-	                                                 const uint32_t numDescs,
-	                                                 const uint32_t targetSRVState)
+	void GraphicsCommandExecuter::setShaderResources(
+		const Resource::ShaderResourceDesc::TransitionDesc* const descs,
+		const uint32_t numDescs,
+		const uint32_t targetSRVState)
 	{
 		for (uint32_t i = 0; i < numDescs; i++)
 		{
-			const Resource::ShaderResourceDesc& desc = descs[i];
+			const Resource::ShaderResourceDesc::TransitionDesc& desc = descs[i];
 
 			setResourceState(desc, targetSRVState);
 		}
@@ -703,16 +742,16 @@ namespace Gear::Core
 		return computeRootSignature;
 	}
 
-	void GraphicsCommandExecuter::setResourceState(const Resource::ShaderResourceDesc& desc,
+	void GraphicsCommandExecuter::setResourceState(const Resource::ShaderResourceDesc::TransitionDesc& desc,
 	                                               const uint32_t targetSRVState)
 	{
-		if (desc.type == Resource::ShaderResourceDesc::BUFFER)
+		if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
 		{
-			if (desc.state == Resource::ShaderResourceDesc::SRV)
+			if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::SRV)
 			{
 				commandList->trackAndSetResourceState(desc.bufferDesc.buffer, targetSRVState);
 			}
-			else if (desc.state == Resource::ShaderResourceDesc::UAV)
+			else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV)
 			{
 				commandList->trackAndSetResourceState(desc.bufferDesc.buffer,
 				                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -726,14 +765,14 @@ namespace Gear::Core
 				                                      D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 			}
 		}
-		else if (desc.type == Resource::ShaderResourceDesc::TEXTURE)
+		else if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
 		{
-			if (desc.state == Resource::ShaderResourceDesc::SRV)
+			if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::SRV)
 			{
 				commandList->trackAndSetResourceState(
 					desc.textureDesc.texture, desc.textureDesc.mipSlice, targetSRVState);
 			}
-			else if (desc.state == Resource::ShaderResourceDesc::UAV)
+			else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV)
 			{
 				commandList->trackAndSetResourceState(desc.textureDesc.texture,
 				                                      desc.textureDesc.mipSlice,
@@ -742,48 +781,39 @@ namespace Gear::Core
 		}
 	}
 
-	void GraphicsCommandExecuter::setResourceState(const Resource::RenderTargetDesc& desc)
+	void GraphicsCommandExecuter::setResourceState(const Resource::RenderTargetDesc::TransitionDesc& desc)
 	{
 		commandList->trackAndSetResourceState(
 			desc.texture, desc.mipSlice, D3D12_RESOURCE_STATE_RENDER_TARGET);
 	}
 
-	void GraphicsCommandExecuter::setResourceState(const Resource::DepthStencilDesc& desc)
+	void GraphicsCommandExecuter::setResourceState(const Resource::DepthStencilDesc::TransitionDesc& desc)
 	{
 		commandList->trackAndSetResourceState(desc.texture, desc.mipSlice, D3D12_RESOURCE_STATE_DEPTH_WRITE);
 	}
 
-	void GraphicsCommandExecuter::setResourceState(const Resource::VertexBufferDesc& desc)
+	void GraphicsCommandExecuter::setResourceState(const Resource::VertexBufferDesc::TransitionDesc& desc)
 	{
 		commandList->trackAndSetResourceState(desc.buffer, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 	}
 
-	void GraphicsCommandExecuter::setResourceState(const Resource::IndexBufferDesc& desc)
+	void GraphicsCommandExecuter::setResourceState(const Resource::IndexBufferDesc::TransitionDesc& desc)
 	{
 		commandList->trackAndSetResourceState(desc.buffer, D3D12_RESOURCE_STATE_INDEX_BUFFER);
 	}
 
-	D3D12Resource::D3D12ResourceBase* GraphicsCommandExecuter::setResourceState(
-		const Resource::UAVClearDesc& desc)
+	void GraphicsCommandExecuter::setResourceState(const Resource::UAVClearDesc::TransitionDesc& desc)
 	{
-		D3D12Resource::D3D12ResourceBase* resource = nullptr;
-
-		if (desc.type == Resource::UAVClearDesc::BUFFER)
+		if (desc.type == Resource::UAVClearDesc::TransitionDesc::BUFFER)
 		{
-			resource = desc.bufferDesc.buffer;
-
 			commandList->trackAndSetResourceState(desc.bufferDesc.buffer,
 			                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 		}
-		else if (desc.type == Resource::UAVClearDesc::TEXTURE)
+		else if (desc.type == Resource::UAVClearDesc::TransitionDesc::TEXTURE)
 		{
-			resource = desc.textureDesc.texture;
-
 			commandList->trackAndSetResourceState(
 				desc.textureDesc.texture, desc.textureDesc.mipSlice, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 		}
-
-		return resource;
 	}
 
 	void GraphicsCommandExecuter::prepareDrawCallResources()
@@ -797,21 +827,22 @@ namespace Gear::Core
 
 			//这些检测只能预防第一次，剩余情况只能靠 D3D12 调试层
 #ifdef _DEBUG
-			if (!transientNumRTV && transientDSVFormat == FMT::UNKNOWN)
+			if (!cachedNumRenderTargets && cachedDepthStencilFormat == FMT::UNKNOWN)
 			{
 				THROWLOG(LOGERROR() << "侦测到必要的" << TOSTRING(setRenderTargets) << "指令未调用");
 			}
 
-			if (transientPrimitiveTopologyType == D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED)
+			if (cachedPrimitiveTopologyType == D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED)
 			{
 				THROWLOG(LOGERROR() << "侦测到必要的" << TOSTRING(setPrimitiveTopology) << "指令未调用");
 			}
 #endif
 
-			graphicsState->updatePipelineState(transientRTVFormats.data(),
-			                                   transientNumRTV,
-			                                   transientDSVFormat,
-			                                   transientPrimitiveTopologyType);
+			graphicsState->updatePipelineState(renderTargetFormats.data() +
+			                                       cachedRenderTargetFormatsPtrOffset,
+			                                   cachedNumRenderTargets,
+			                                   cachedDepthStencilFormat,
+			                                   cachedPrimitiveTopologyType);
 
 			setPipelineState(graphicsState->getPipelineState());
 
@@ -852,7 +883,7 @@ namespace Gear::Core
 	{
 		primitiveTopology = TOPOLOGY::UNDEFINED;
 
-		transientPrimitiveTopologyType = TOPOLOGY::TYPE::UNDEFINED;
+		cachedPrimitiveTopologyType = TOPOLOGY::TYPE::UNDEFINED;
 	}
 
 	void GraphicsCommandExecuter::resetComputeRootSignature()

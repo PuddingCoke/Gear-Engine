@@ -15,10 +15,16 @@ namespace Gear::Core
 	public:
 
 		void set(const uint64_t renderTargetDescsPtrOffsetParam,
+		         const uint64_t renderTargetHandlesPtrOffsetParam,
+		         const uint64_t renderTargetFormatsPtrOffsetParam,
 		         const uint32_t numRenderTargetsDescsParam,
 		         const Resource::DepthStencilDesc& depthStencilDescParam)
 		{
 			renderTargetDescsPtrOffset = renderTargetDescsPtrOffsetParam;
+
+			renderTargetHandlesPtrOffset = renderTargetHandlesPtrOffsetParam;
+
+			renderTargetFormatsPtrOffset = renderTargetFormatsPtrOffsetParam;
 
 			numRenderTargetsDescs = numRenderTargetsDescsParam;
 
@@ -29,17 +35,25 @@ namespace Gear::Core
 		{
 			if constexpr (SetDefRenderTarget)
 			{
-				executer.setDefRenderTarget();
+				executer.setDefRenderTarget(renderTargetFormatsPtrOffset);
 			}
 			else
 			{
-				executer.setRenderTargets(renderTargetDescsPtrOffset, numRenderTargetsDescs, depthStencilDesc);
+				executer.setRenderTargets(renderTargetDescsPtrOffset,
+				                          renderTargetHandlesPtrOffset,
+				                          renderTargetFormatsPtrOffset,
+				                          numRenderTargetsDescs,
+				                          depthStencilDesc);
 			}
 		}
 
 	private:
 
 		uint64_t renderTargetDescsPtrOffset;
+
+		uint64_t renderTargetHandlesPtrOffset;
+
+		uint64_t renderTargetFormatsPtrOffset;
 
 		uint32_t numRenderTargetsDescs;
 

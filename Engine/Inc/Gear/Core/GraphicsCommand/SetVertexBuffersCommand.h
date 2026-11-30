@@ -10,6 +10,7 @@ namespace Gear::Core
 	public:
 
 		void set(const uint64_t vertexBufferDescsPtrOffsetParam,
+		         const uint64_t vertexBufferViewsPtrOffsetParam,
 		         const uint32_t numVertexBuffersDescsParam,
 		         const uint32_t startSlotParam);
 
@@ -18,6 +19,8 @@ namespace Gear::Core
 	private:
 
 		uint64_t vertexBufferDescsPtrOffset;
+
+		uint64_t vertexBufferViewsPtrOffset;
 
 		uint32_t numVertexBufferDescs;
 

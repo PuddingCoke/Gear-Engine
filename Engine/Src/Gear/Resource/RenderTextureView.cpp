@@ -277,11 +277,12 @@ namespace Gear::Resource
 	ShaderResourceDesc RenderTextureView::getAllSRVIndex()
 	{
 		const ShaderResourceDesc desc = {
-			.type = ShaderResourceDesc::TEXTURE,
-			.state = ShaderResourceDesc::SRV,
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::TEXTURE,
+			                    .state = ShaderResourceDesc::TransitionDesc::SRV,
+			                    .textureDesc = { .texture = texture.get(),
+			                                     .mipSlice =
+			                                         D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS } },
 			.resourceIndex = allSRVIndex,
-			.textureDesc = { .texture = texture.get(),
-			                 .mipSlice = D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS },
 		};
 
 		return desc;
@@ -289,10 +290,12 @@ namespace Gear::Resource
 
 	ShaderResourceDesc RenderTextureView::getSRVMipIndex(const uint32_t mipSlice)
 	{
-		const ShaderResourceDesc desc = { .type = ShaderResourceDesc::TEXTURE,
-			                              .state = ShaderResourceDesc::SRV,
-			                              .resourceIndex = srvMipIndices[mipSlice],
-			                              .textureDesc = { .texture = texture.get(), .mipSlice = mipSlice } };
+		const ShaderResourceDesc desc = {
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::TEXTURE,
+			                    .state = ShaderResourceDesc::TransitionDesc::SRV,
+			                    .textureDesc = { .texture = texture.get(), .mipSlice = mipSlice } },
+			.resourceIndex = srvMipIndices[mipSlice]
+		};
 
 		return desc;
 	}
@@ -304,18 +307,19 @@ namespace Gear::Resource
 
 	ShaderResourceDesc RenderTextureView::getUAVMipIndex(const uint32_t mipSlice)
 	{
-		const ShaderResourceDesc desc = { .type = ShaderResourceDesc::TEXTURE,
-			                              .state = ShaderResourceDesc::UAV,
-			                              .resourceIndex = uavMipIndices[mipSlice],
-			                              .textureDesc = { .texture = texture.get(), .mipSlice = mipSlice } };
+		const ShaderResourceDesc desc = {
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::TEXTURE,
+			                    .state = ShaderResourceDesc::TransitionDesc::UAV,
+			                    .textureDesc = { .texture = texture.get(), .mipSlice = mipSlice } },
+			.resourceIndex = uavMipIndices[mipSlice]
+		};
 
 		return desc;
 	}
 
 	RenderTargetDesc RenderTextureView::getRTVMip(const uint32_t mipSlice)
 	{
-		const RenderTargetDesc desc = { .texture = texture.get(),
-			                            .mipSlice = mipSlice,
+		const RenderTargetDesc desc = { .transitionDesc = { .texture = texture.get(), .mipSlice = mipSlice },
 			                            .rtvHandle = rtvMipHandles[mipSlice],
 			                            .rtvFormat = getRTVFormat() };
 
@@ -324,10 +328,12 @@ namespace Gear::Resource
 
 	UAVClearDesc RenderTextureView::getUAVMipClearDesc(const uint32_t mipSlice)
 	{
-		const UAVClearDesc desc = { .type = UAVClearDesc::TEXTURE,
-			                        .textureDesc = { .texture = texture.get(), .mipSlice = mipSlice },
+		const UAVClearDesc desc = { .transitionDesc = { .type = UAVClearDesc::TransitionDesc::TEXTURE,
+			                                            .textureDesc = { .texture = texture.get(),
+			                                                             .mipSlice = mipSlice } },
 			                        .viewGPUHandle = viewGPUHandles[mipSlice],
-			                        .viewCPUHandle = viewCPUHandles[mipSlice] };
+			                        .viewCPUHandle = viewCPUHandles[mipSlice],
+			                        .resource = texture->getResource() };
 
 		return desc;
 	}

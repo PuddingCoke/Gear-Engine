@@ -126,7 +126,8 @@ namespace Gear::Resource
 
 				viewGPUHandle = descriptorHandle->getCurrentGPUHandle();
 
-				D3D12Core::DescriptorHandle* const nonShaderVisibleHandle = createNonShaderVisibleResourceDescriptorHandle(1);
+				D3D12Core::DescriptorHandle* const nonShaderVisibleHandle =
+					createNonShaderVisibleResourceDescriptorHandle(1);
 
 				if (isStructuredBuffer)
 				{
@@ -198,25 +199,28 @@ namespace Gear::Resource
 
 	VertexBufferDesc BufferView::getVertexBuffer() const
 	{
-		const VertexBufferDesc desc = { .buffer = buffer.get(), .vbv = bufferViewUnion.vbv };
+		const VertexBufferDesc desc = { .transitionDesc = { .buffer = buffer.get() },
+			                            .vbv = bufferViewUnion.vbv };
 
 		return desc;
 	}
 
 	IndexBufferDesc BufferView::getIndexBuffer() const
 	{
-		const IndexBufferDesc desc = { .buffer = buffer.get(), .ibv = bufferViewUnion.ibv };
+		const IndexBufferDesc desc = { .transitionDesc = { .buffer = buffer.get() },
+			                           .ibv = bufferViewUnion.ibv };
 
 		return desc;
 	}
 
 	ShaderResourceDesc BufferView::getSRVIndex()
 	{
-		const ShaderResourceDesc desc = { .type = ShaderResourceDesc::BUFFER,
-			                              .state = ShaderResourceDesc::SRV,
-			                              .resourceIndex = srvIndex,
-			                              .bufferDesc = { .buffer = buffer.get(),
-			                                              .counterBuffer = nullptr } };
+		const ShaderResourceDesc desc = {
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::BUFFER,
+			                    .state = ShaderResourceDesc::TransitionDesc::SRV,
+			                    .bufferDesc = { .buffer = buffer.get(), .counterBuffer = nullptr } },
+			.resourceIndex = srvIndex
+		};
 
 		return desc;
 	}
@@ -224,11 +228,12 @@ namespace Gear::Resource
 	ShaderResourceDesc BufferView::getUAVIndex()
 	{
 		const ShaderResourceDesc desc = {
-			.type = ShaderResourceDesc::BUFFER,
-			.state = ShaderResourceDesc::UAV,
-			.resourceIndex = uavIndex,
-			.bufferDesc = { .buffer = buffer.get(),
-			                .counterBuffer = (counterBuffer ? counterBuffer->getBuffer() : nullptr) }
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::BUFFER,
+			                    .state = ShaderResourceDesc::TransitionDesc::UAV,
+			                    .bufferDesc = { .buffer = buffer.get(),
+			                                    .counterBuffer = (counterBuffer ? counterBuffer->getBuffer() :
+			                                                                      nullptr) } },
+			.resourceIndex = uavIndex
 		};
 
 		return desc;
@@ -236,10 +241,11 @@ namespace Gear::Resource
 
 	UAVClearDesc BufferView::getUAVClearDesc()
 	{
-		const UAVClearDesc desc = { .type = UAVClearDesc::BUFFER,
-			                        .bufferDesc = { .buffer = buffer.get() },
+		const UAVClearDesc desc = { .transitionDesc = { .type = UAVClearDesc::TransitionDesc::BUFFER,
+			                                            .bufferDesc = { .buffer = buffer.get() } },
 			                        .viewGPUHandle = viewGPUHandle,
-			                        .viewCPUHandle = viewCPUHandle };
+			                        .viewCPUHandle = viewCPUHandle,
+			                        .resource = buffer->getResource() };
 
 		return desc;
 	}
@@ -258,7 +264,8 @@ namespace Gear::Resource
 	{
 		uploadHeaps[Graphics::getFrameBufferIndex()]->update(data, size);
 
-		const UpdateStruct updateStruct = { buffer.get(), uploadHeaps[Graphics::getFrameBufferIndex()].get() };
+		const UpdateStruct updateStruct = { buffer.get(),
+			                                uploadHeaps[Graphics::getFrameBufferIndex()].get() };
 
 		return updateStruct;
 	}

@@ -40,11 +40,12 @@ namespace Gear::Resource
 
 	ShaderResourceDesc ImmutableCBuffer::getBufferIndex()
 	{
-		const ShaderResourceDesc desc = { .type = ShaderResourceDesc::BUFFER,
-			                              .state = ShaderResourceDesc::CBV,
-			                              .resourceIndex = bufferIndex,
-			                              .bufferDesc = { .buffer = buffer.get(),
-			                                              .counterBuffer = nullptr } };
+		const ShaderResourceDesc desc = {
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::BUFFER,
+			                    .state = ShaderResourceDesc::TransitionDesc::CBV,
+			                    .bufferDesc = { .buffer = buffer.get(), .counterBuffer = nullptr } },
+			.resourceIndex = bufferIndex
+		};
 
 		return desc;
 	}

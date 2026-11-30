@@ -45,10 +45,12 @@ namespace Gear::Core
 		//以下的方法用于设置渲染目标
 
 		void setRenderTargets(const uint64_t renderTargetDescsPtrOffset,
+		                      const uint64_t renderTargetHandlesPtrOffset,
+		                      const uint64_t renderTargetFormatsPtrOffset,
 		                      const uint32_t numRenderTargets,
 		                      const Resource::DepthStencilDesc& depthStencil);
 
-		void setDefRenderTarget();
+		void setDefRenderTarget(const uint64_t renderTargetFormatsPtrOffset);
 
 		//清理后备缓冲
 		void clearDefRenderTarget(const float clearValue[4]) const;
@@ -70,6 +72,7 @@ namespace Gear::Core
 
 		//设置顶点缓冲
 		void setVertexBuffers(const uint64_t vertexBufferDescsPtrOffset,
+		                      const uint64_t vertexBufferViewsPtrOffset,
 		                      const uint32_t numVertexBuffers,
 		                      const uint32_t startSlot);
 
@@ -143,6 +146,12 @@ namespace Gear::Core
 
 		D3D12Core::GraphicsCommandList* getCommandList() const;
 
+		uint64_t getRenderTargetHandlesWriteLocation() const;
+
+		uint64_t getRenderTargetFormatsWriteLocation() const;
+
+		uint64_t getVertexBufferViewsWriteLocation() const;
+
 		uint64_t getShaderConstantsWriteLocation(const D3D12Core::ShaderType shaderType) const;
 
 		uint64_t getAllShaderResourceDescsWriteLocation() const;
@@ -154,6 +163,12 @@ namespace Gear::Core
 		uint64_t getRenderTargetDescsWriteLocation() const;
 
 		uint64_t getVertexBufferDescsWriteLocation() const;
+
+		void pushRenderTargetHandle(const D3D12_CPU_DESCRIPTOR_HANDLE handle);
+
+		void pushRenderTargetFormat(const DXGI_FORMAT format);
+
+		void pushVertexBufferView(const D3D12_VERTEX_BUFFER_VIEW& view);
 
 		void pushShaderConstants(const D3D12Core::ShaderType shaderType,
 		                         const uint32_t* const srcBegin,
@@ -228,7 +243,7 @@ namespace Gear::Core
 
 		void setPipelineState(ID3D12PipelineState* const pipelineState);
 
-		void setShaderResources(const Resource::ShaderResourceDesc* const descs,
+		void setShaderResources(const Resource::ShaderResourceDesc::TransitionDesc* const descs,
 		                        const uint32_t numDescs,
 		                        const uint32_t targetSRVState);
 
@@ -249,17 +264,18 @@ namespace Gear::Core
 
 		const D3D12Core::RootSignature* getComputeRootSignature() const;
 
-		void setResourceState(const Resource::ShaderResourceDesc& desc, const uint32_t targetSRVState);
+		void setResourceState(const Resource::ShaderResourceDesc::TransitionDesc& desc,
+		                      const uint32_t targetSRVState);
 
-		void setResourceState(const Resource::RenderTargetDesc& desc);
+		void setResourceState(const Resource::RenderTargetDesc::TransitionDesc& desc);
 
-		void setResourceState(const Resource::DepthStencilDesc& desc);
+		void setResourceState(const Resource::DepthStencilDesc::TransitionDesc& desc);
 
-		void setResourceState(const Resource::VertexBufferDesc& desc);
+		void setResourceState(const Resource::VertexBufferDesc::TransitionDesc& desc);
 
-		void setResourceState(const Resource::IndexBufferDesc& desc);
+		void setResourceState(const Resource::IndexBufferDesc::TransitionDesc& desc);
 
-		D3D12Resource::D3D12ResourceBase* setResourceState(const Resource::UAVClearDesc& desc);
+		void setResourceState(const Resource::UAVClearDesc::TransitionDesc& desc);
 
 		void prepareDrawCallResources();
 
@@ -305,41 +321,46 @@ namespace Gear::Core
 
 		DepthStencilClearDesc depthStencilClearDesc;
 
-		std::array<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT> transientRTVHandles;
+		uint64_t cachedRenderTargetFormatsPtrOffset;
 
-		std::array<DXGI_FORMAT, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT> transientRTVFormats;
+		uint32_t cachedNumRenderTargets;
 
-		uint32_t transientNumRTV;
+		DXGI_FORMAT cachedDepthStencilFormat;
 
-		D3D12_PRIMITIVE_TOPOLOGY_TYPE transientPrimitiveTopologyType;
-
-		DXGI_FORMAT transientDSVFormat;
+		D3D12_PRIMITIVE_TOPOLOGY_TYPE cachedPrimitiveTopologyType;
 
 		bool switchGraphicsPipelineState;
-
-		std::array<D3D12_VERTEX_BUFFER_VIEW, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> transientVBViews;
 
 		D3D12Core::GraphicsState* graphicsState;
 
 		D3D12Core::ComputeState* computeState;
 
+		//按 SetRenderTargets 调用顺序缓存一帧需要设置的渲染目标
+		std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> renderTargetHandles;
+
+		//按 SetRenderTargets 调用顺序缓存一帧需要设置的渲染目标格式
+		std::vector<DXGI_FORMAT> renderTargetFormats;
+
+		//按 SetVertexBuffers 调用顺序缓存一帧需要设置的顶点缓冲视图
+		std::vector<D3D12_VERTEX_BUFFER_VIEW> vertexBufferViews;
+
 		//缓存一帧需要的所有着色器常量
 		std::vector<uint32_t> shaderConstants[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
 		//按 Draw/Dispatch Call 顺序缓存一帧需要状态转变的像素同时又是非像素着色器资源
-		std::vector<Resource::ShaderResourceDesc> allShaderResourceDescs;
+		std::vector<Resource::ShaderResourceDesc::TransitionDesc> allShaderResourceDescs;
 
 		//按 Draw/Dispatch Call 顺序缓存一帧需要状态转变的像素着色器资源
-		std::vector<Resource::ShaderResourceDesc> pixelShaderResourceDescs;
+		std::vector<Resource::ShaderResourceDesc::TransitionDesc> pixelShaderResourceDescs;
 
 		//按 Draw/Dispatch Call 顺序缓存一帧需要状态转变的非像素着色器资源
-		std::vector<Resource::ShaderResourceDesc> nonPixelShaderResourceDescs;
+		std::vector<Resource::ShaderResourceDesc::TransitionDesc> nonPixelShaderResourceDescs;
 
 		//按 SetRenderTargets 调用顺序缓存一帧需要设置的渲染目标
-		std::vector<Resource::RenderTargetDesc> renderTargetDescs;
+		std::vector<Resource::RenderTargetDesc::TransitionDesc> renderTargetDescs;
 
 		//按 SetVertexBuffers 调用顺序缓存一帧需要设置的顶点缓冲
-		std::vector<Resource::VertexBufferDesc> vertexBufferDescs;
+		std::vector<Resource::VertexBufferDesc::TransitionDesc> vertexBufferDescs;
 
 		//存储检查过的是否需要更新的索引表来防止多次检查
 		std::vector<Resource::IndexTable*> indexTableCheckedList;

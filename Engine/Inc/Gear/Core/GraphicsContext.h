@@ -294,6 +294,12 @@ namespace Gear::Core
 
 		//以下是用于每次draw call或dispatch call的临时资源
 
+		uint64_t renderTargetHandlesPtrOffset;
+
+		uint64_t renderTargetFormatsPtrOffset;
+
+		uint64_t vertexBufferViewsPtrOffset;
+
 		uint64_t allShaderResourceDescPtrOffset;
 
 		uint64_t pixelShaderResourceDescPtrOffset;
@@ -812,15 +818,27 @@ namespace Gear::Core
 		for (uint32_t i = 0; i < N; i++)
 		{
 			graphicsCommandExecuter->pushRenderTargetDesc(renderTargets[i]);
+
+			graphicsCommandExecuter->pushRenderTargetHandle(renderTargets[i].rtvHandle);
+
+			graphicsCommandExecuter->pushRenderTargetFormat(renderTargets[i].rtvFormat);
 		}
 
 		auto* const command = SetRenderTargetsCommand::acquire();
 
-		command->set(renderTargetDescsPtrOffset, N, depthStencil);
+		command->set(renderTargetDescsPtrOffset,
+		             renderTargetHandlesPtrOffset,
+		             renderTargetFormatsPtrOffset,
+		             N,
+		             depthStencil);
 
 		pushGraphicsCommand(command);
 
 		renderTargetDescsPtrOffset = graphicsCommandExecuter->getRenderTargetDescsWriteLocation();
+
+		renderTargetHandlesPtrOffset = graphicsCommandExecuter->getRenderTargetHandlesWriteLocation();
+
+		renderTargetFormatsPtrOffset = graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
 	}
 
 	template<size_t N>
@@ -836,15 +854,19 @@ namespace Gear::Core
 		for (uint32_t i = 0; i < N; i++)
 		{
 			graphicsCommandExecuter->pushVertexBufferDesc(vertexBuffers[i]);
+
+			graphicsCommandExecuter->pushVertexBufferView(vertexBuffers[i].vbv);
 		}
 
 		auto* const command = SetVertexBuffersCommand::acquire();
 
-		command->set(vertexBufferDescsPtrOffset, N, startSlot);
+		command->set(vertexBufferDescsPtrOffset, vertexBufferViewsPtrOffset, N, startSlot);
 
 		pushGraphicsCommand(command);
 
 		vertexBufferDescsPtrOffset = graphicsCommandExecuter->getVertexBufferDescsWriteLocation();
+
+		vertexBufferViewsPtrOffset = graphicsCommandExecuter->getVertexBufferViewsWriteLocation();
 	}
 }
 

@@ -190,16 +190,30 @@ namespace Gear::Core
 	{
 		auto* const command = SetRenderTargetsCommand::acquire();
 
-		command->set(renderTargetDescsPtrOffset, 0, depthStencil);
+		command->set(renderTargetDescsPtrOffset,
+		             renderTargetHandlesPtrOffset,
+		             renderTargetFormatsPtrOffset,
+		             0,
+		             depthStencil);
 
 		pushGraphicsCommand(command);
 	}
 
 	void GraphicsContext::setDefRenderTarget()
 	{
+		graphicsCommandExecuter->pushRenderTargetFormat(Graphics::backBufferFormat);
+
 		auto* const command = SetDefRenderTargetCommand::acquire();
 
+		command->set(renderTargetDescsPtrOffset,
+		             renderTargetHandlesPtrOffset,
+		             renderTargetFormatsPtrOffset,
+		             1,
+		             Resource::DepthStencilDesc{});
+
 		pushGraphicsCommand(command);
+
+		renderTargetFormatsPtrOffset = graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
 	}
 
 	void GraphicsContext::clearDefRenderTargetInstant(const float clearValue[4])
@@ -571,6 +585,12 @@ namespace Gear::Core
 			THROWLOG(LOGERROR() << "侦测到" << COLORIZEVAR(setRootParameterCommands)
 			                    << "非空，是否忘记调用 draw/dispatch 命令？");
 		}
+
+		renderTargetHandlesPtrOffset = graphicsCommandExecuter->getRenderTargetHandlesWriteLocation();
+
+		renderTargetFormatsPtrOffset = graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
+
+		vertexBufferViewsPtrOffset = graphicsCommandExecuter->getVertexBufferViewsWriteLocation();
 
 		allShaderResourceDescPtrOffset = graphicsCommandExecuter->getAllShaderResourceDescsWriteLocation();
 

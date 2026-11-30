@@ -4,8 +4,7 @@
 
 namespace Gear::Resource
 {
-	DepthTextureView::DepthTextureView(D3D12Resource::TexturePtr texturePtr,
-	                                   const bool isTextureCube) :
+	DepthTextureView::DepthTextureView(D3D12Resource::TexturePtr texturePtr, const bool isTextureCube) :
 		depthSRVFormat(FMT::UNKNOWN),
 		stencilSRVFormat(FMT::UNKNOWN),
 		dsvFormat(FMT::UNKNOWN),
@@ -387,24 +386,28 @@ namespace Gear::Resource
 
 	ShaderResourceDesc DepthTextureView::getAllDepthIndex()
 	{
-		const ShaderResourceDesc desc = { .type = ShaderResourceDesc::TEXTURE,
-			                              .state = ShaderResourceDesc::SRV,
-			                              .resourceIndex = allDepthSRVIndex,
-			                              .textureDesc = {
-											  .texture = texture.get(),
-											  .mipSlice = D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS } };
+		const ShaderResourceDesc desc = {
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::TEXTURE,
+			                    .state = ShaderResourceDesc::TransitionDesc::SRV,
+			                    .textureDesc = { .texture = texture.get(),
+			                                     .mipSlice =
+			                                         D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS } },
+			.resourceIndex = allDepthSRVIndex,
+		};
 
 		return desc;
 	}
 
 	ShaderResourceDesc DepthTextureView::getAllStencilIndex()
 	{
-		const ShaderResourceDesc desc = { .type = ShaderResourceDesc::TEXTURE,
-			                              .state = ShaderResourceDesc::SRV,
-			                              .resourceIndex = allStencilSRVIndex,
-			                              .textureDesc = {
-											  .texture = texture.get(),
-											  .mipSlice = D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS } };
+		const ShaderResourceDesc desc = {
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::TEXTURE,
+			                    .state = ShaderResourceDesc::TransitionDesc::SRV,
+			                    .textureDesc = { .texture = texture.get(),
+			                                     .mipSlice =
+			                                         D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS } },
+			.resourceIndex = allStencilSRVIndex,
+		};
 
 		return desc;
 	}
@@ -412,10 +415,10 @@ namespace Gear::Resource
 	ShaderResourceDesc DepthTextureView::getDepthMipIndex(const uint32_t mipSlice)
 	{
 		const ShaderResourceDesc desc = {
-			.type = ShaderResourceDesc::TEXTURE,
-			.state = ShaderResourceDesc::SRV,
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::TEXTURE,
+			                    .state = ShaderResourceDesc::TransitionDesc::SRV,
+			                    .textureDesc = { .texture = texture.get(), .mipSlice = mipSlice } },
 			.resourceIndex = depthSRVMipIndices[mipSlice],
-			.textureDesc = { .texture = texture.get(), .mipSlice = mipSlice },
 		};
 
 		return desc;
@@ -428,18 +431,19 @@ namespace Gear::Resource
 
 	ShaderResourceDesc DepthTextureView::getStencilMipIndex(const uint32_t mipSlice)
 	{
-		const ShaderResourceDesc desc = { .type = ShaderResourceDesc::TEXTURE,
-			                              .state = ShaderResourceDesc::SRV,
-			                              .resourceIndex = stencilSRVMipIndices[mipSlice],
-			                              .textureDesc = { .texture = texture.get(), .mipSlice = mipSlice } };
+		const ShaderResourceDesc desc = {
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::TEXTURE,
+			                    .state = ShaderResourceDesc::TransitionDesc::SRV,
+			                    .textureDesc = { .texture = texture.get(), .mipSlice = mipSlice } },
+			.resourceIndex = stencilSRVMipIndices[mipSlice]
+		};
 
 		return desc;
 	}
 
 	DepthStencilDesc DepthTextureView::getDSVMip(const uint32_t mipSlice)
 	{
-		const DepthStencilDesc desc = { .texture = texture.get(),
-			                            .mipSlice = mipSlice,
+		const DepthStencilDesc desc = { .transitionDesc = { .texture = texture.get(), .mipSlice = mipSlice },
 			                            .dsvHandle = dsvMipHandles[mipSlice],
 			                            .dsvFormat = getDSVFormat() };
 

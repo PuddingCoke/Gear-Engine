@@ -47,7 +47,8 @@ namespace Gear::Resource
 
 			viewGPUHandle = descriptorHandle->getCurrentGPUHandle();
 
-			D3D12Core::DescriptorHandle* const nonShaderVisibleHandle = createNonShaderVisibleResourceDescriptorHandle(1);
+			D3D12Core::DescriptorHandle* const nonShaderVisibleHandle =
+				createNonShaderVisibleResourceDescriptorHandle(1);
 
 			GraphicsDevice::get()->CreateUnorderedAccessView(
 				buffer->getResource(), nullptr, &desc, nonShaderVisibleHandle->getCurrentCPUHandle());
@@ -72,32 +73,35 @@ namespace Gear::Resource
 
 	ShaderResourceDesc CounterBufferView::getSRVIndex()
 	{
-		const ShaderResourceDesc desc = { .type = ShaderResourceDesc::BUFFER,
-			                              .state = ShaderResourceDesc::SRV,
-			                              .resourceIndex = srvIndex,
-			                              .bufferDesc = { .buffer = buffer.get(),
-			                                              .counterBuffer = nullptr } };
+		const ShaderResourceDesc desc = {
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::BUFFER,
+			                    .state = ShaderResourceDesc::TransitionDesc::SRV,
+			                    .bufferDesc = { .buffer = buffer.get(), .counterBuffer = nullptr } },
+			.resourceIndex = srvIndex
+		};
 
 		return desc;
 	}
 
 	ShaderResourceDesc CounterBufferView::getUAVIndex()
 	{
-		const ShaderResourceDesc desc = { .type = ShaderResourceDesc::BUFFER,
-			                              .state = ShaderResourceDesc::UAV,
-			                              .resourceIndex = uavIndex,
-			                              .bufferDesc = { .buffer = buffer.get(),
-			                                              .counterBuffer = nullptr } };
+		const ShaderResourceDesc desc = {
+			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::BUFFER,
+			                    .state = ShaderResourceDesc::TransitionDesc::UAV,
+			                    .bufferDesc = { .buffer = buffer.get(), .counterBuffer = nullptr } },
+			.resourceIndex = uavIndex
+		};
 
 		return desc;
 	}
 
 	UAVClearDesc CounterBufferView::getUAVClearDesc()
 	{
-		const UAVClearDesc desc = { .type = UAVClearDesc::BUFFER,
-			                        .bufferDesc = { .buffer = buffer.get() },
+		const UAVClearDesc desc = { .transitionDesc = { .type = UAVClearDesc::TransitionDesc::BUFFER,
+			                                            .bufferDesc = { .buffer = buffer.get() } },
 			                        .viewGPUHandle = viewGPUHandle,
-			                        .viewCPUHandle = viewCPUHandle };
+			                        .viewCPUHandle = viewCPUHandle,
+			                        .resource = buffer->getResource() };
 
 		return desc;
 	}
