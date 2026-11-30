@@ -3,9 +3,10 @@
 namespace Gear::Resource
 {
 	IndexTable::IndexTable() :
-		userUpdate(false),
-		inUpdateList(false),
-		inCheckedList(false)
+		needUpdate(false),
+		inCheckedList(false),
+		inBindingList(false),
+		bindingState(BindingState::NONE)
 	{
 	}
 
@@ -13,44 +14,29 @@ namespace Gear::Resource
 	{
 	}
 
-	bool IndexTable::getUserUpdate() const
+	bool IndexTable::getNeedUpdate() const
 	{
-		return userUpdate;
+		return needUpdate;
 	}
 
-	void IndexTable::setUserUpdate(const bool userUpdateParam)
+	void IndexTable::setNeedUpdate(const bool needUpdateParam)
 	{
-		userUpdate = userUpdateParam;
+		needUpdate = needUpdateParam;
 	}
 
-	const ShaderResourceDesc* IndexTable::getShaderResourceDescsData() const
+	const ShaderResourceDesc::TransitionDesc* IndexTable::getTransitionDescsData() const
 	{
-		return shaderResourceDescs.data();
+		return transitionDescs.data();
 	}
 
-	uint64_t IndexTable::getNumShaderResourceDescs() const
+	uint64_t IndexTable::getNumTransitionDescs() const
 	{
-		return shaderResourceDescs.size();
-	}
-
-	bool IndexTable::getInUpdateList() const
-	{
-		return inUpdateList;
+		return transitionDescs.size();
 	}
 
 	bool IndexTable::getInCheckedList() const
 	{
 		return inCheckedList;
-	}
-
-	void IndexTable::pushToUpdateList()
-	{
-		inUpdateList = true;
-	}
-
-	void IndexTable::popFromUpdateList()
-	{
-		inUpdateList = false;
 	}
 
 	void IndexTable::pushToCheckedList()
@@ -61,5 +47,30 @@ namespace Gear::Resource
 	void IndexTable::popFromCheckedList()
 	{
 		inCheckedList = false;
+	}
+
+	bool IndexTable::getInBindingList() const
+	{
+		return inBindingList;
+	}
+
+	void IndexTable::pushToBindingList()
+	{
+		inBindingList = true;
+	}
+
+	void IndexTable::popFromBindingList()
+	{
+		inBindingList = false;
+	}
+
+	IndexTable::BindingState IndexTable::getBindingState() const
+	{
+		return bindingState;
+	}
+
+	void IndexTable::setBindingState(const BindingState bindingStateParam)
+	{
+		bindingState = bindingStateParam;
 	}
 }

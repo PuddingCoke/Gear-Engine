@@ -26,7 +26,7 @@ namespace Gear::Resource
 
 		~DynamicIndexTable();
 
-		//更新资源描述，是否真的需要刷新缓冲区由updateIndices决定
+		//更新资源描述，动态类型直接写入影子数据，不需要刷新独立缓冲区
 		template<size_t N>
 		void updateShaderResourceDescs(const ShaderResourceDesc(&descs)[N]);
 
@@ -36,9 +36,12 @@ namespace Gear::Resource
 
 		UpdateStruct getUpdateStruct() const override;
 
-		bool updateIndices() override;
+		void updateIndices() override;
 
 	private:
+
+		template<size_t N>
+		void updateShadowIndices(const ShaderResourceDesc(&descs)[N]);
 
 		DynamicCBufferPtr cbuffer;
 	};
@@ -55,7 +58,7 @@ namespace Gear::Resource
 		initializeShaderResourceDescs(descs);
 
 		//影子缓冲的内容此时是未定义的，因此第一次使用前必须写入一次
-		setUserUpdate(true);
+		updateShadowIndices(descs);
 	}
 
 	template<size_t N>
@@ -63,7 +66,18 @@ namespace Gear::Resource
 	{
 		initializeShaderResourceDescs(descs);
 
-		setUserUpdate(true);
+		updateShadowIndices(descs);
+	}
+
+	template<size_t N>
+	inline void DynamicIndexTable::updateShadowIndices(const ShaderResourceDesc(&descs)[N])
+	{
+		uint32_t* const shadowIndices = static_cast<uint32_t*>(cbuffer->getDataPtr());
+
+		for (uint32_t i = 0; i < N; i++)
+		{
+			shadowIndices[i] = descs[i].resourceIndex;
+		}
 	}
 }
 

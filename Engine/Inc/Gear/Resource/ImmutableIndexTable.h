@@ -32,7 +32,7 @@ namespace Gear::Resource
 
 		UpdateStruct getUpdateStruct() const override;
 
-		bool updateIndices() override;
+		void updateIndices() override;
 
 	private:
 

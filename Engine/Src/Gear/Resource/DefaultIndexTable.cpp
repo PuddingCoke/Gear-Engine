@@ -24,31 +24,9 @@ namespace Gear::Resource
 		return { updateStruct.buffer, updateStruct.uploadHeap, byteSize };
 	}
 
-	bool DefaultIndexTable::updateIndices()
+	void DefaultIndexTable::updateIndices()
 	{
-		if (!getUserUpdate())
-		{
-			return false;
-		}
-
-		setUserUpdate(false);
-
-		bool indicesChanged = false;
-
-		const uint32_t numShaderResourceDescs = static_cast<uint32_t>(getNumShaderResourceDescs());
-
-		const ShaderResourceDesc* const shaderResourceDescsParam = getShaderResourceDescsData();
-
-		for (uint32_t i = 0; i < numShaderResourceDescs; i++)
-		{
-			if (shadowIndices[i] != shaderResourceDescsParam[i].resourceIndex)
-			{
-				shadowIndices[i] = shaderResourceDescsParam[i].resourceIndex;
-
-				indicesChanged = true;
-			}
-		}
-
-		return indicesChanged;
+		//影子数据已在更新资源描述时写好，这里只负责消费更新标记
+		setNeedUpdate(false);
 	}
 }

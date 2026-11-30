@@ -691,26 +691,6 @@ namespace Gear::Core
 	template<D3D12Core::ShaderType ShaderType>
 	void GraphicsContext::setShaderConstantBuffer(Resource::IndexTable& indexTable)
 	{
-		const Resource::ShaderResourceDesc* const shaderResourceDescs =
-			indexTable.getShaderResourceDescsData();
-
-		const uint64_t numShaderResourceDescs = indexTable.getNumShaderResourceDescs();
-
-		if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			for (uint64_t i = 0; i < numShaderResourceDescs; i++)
-			{
-				graphicsCommandExecuter->pushPixelShaderResourceDesc(shaderResourceDescs[i]);
-			}
-		}
-		else
-		{
-			for (uint64_t i = 0; i < numShaderResourceDescs; i++)
-			{
-				graphicsCommandExecuter->pushNonPixelShaderResourceDesc(shaderResourceDescs[i]);
-			}
-		}
-
 		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
 			auto* const command = SetVSIndexTableCommand::acquire();

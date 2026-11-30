@@ -22,27 +22,8 @@ namespace Gear::Resource
 		THROWLOG(LOGERROR() << "动态类型的索引表不需要更新缓冲区！");
 	}
 
-	bool DynamicIndexTable::updateIndices()
+	void DynamicIndexTable::updateIndices()
 	{
-		if (!getUserUpdate())
-		{
-			return false;
-		}
-
-		setUserUpdate(false);
-
-		uint32_t* const shadowIndices = static_cast<uint32_t*>(cbuffer->getDataPtr());
-
-		const uint32_t numShaderResourceDescs = static_cast<uint32_t>(getNumShaderResourceDescs());
-
-		const ShaderResourceDesc* const shaderResourceDescsParam = getShaderResourceDescsData();
-
-		for (uint32_t i = 0; i < numShaderResourceDescs; i++)
-		{
-			shadowIndices[i] = shaderResourceDescsParam[i].resourceIndex;
-		}
-
-		//影子缓冲就是权威数据，DynamicCBufferManager每帧会把已占用的子区域拷贝到GPU
-		return false;
+		//影子数据已在更新资源描述时写好，DynamicCBufferManager每帧会把已占用的子区域拷贝到GPU
 	}
 }

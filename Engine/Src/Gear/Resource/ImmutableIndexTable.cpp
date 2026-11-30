@@ -21,11 +21,8 @@ namespace Gear::Resource
 		THROWLOG(LOGERROR() << "不可变类型的索引表永远不会更新缓冲区！");
 	}
 
-	bool ImmutableIndexTable::updateIndices()
+	void ImmutableIndexTable::updateIndices()
 	{
-		//不可变类型的索引表不会被放进更新队列，这里只是防御性处理
-		setUserUpdate(false);
-
-		return false;
+		//不可变类型的索引表不会被放进更新队列，不需要更新
 	}
 }

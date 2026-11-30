@@ -471,6 +471,11 @@ namespace Gear::Core
 			THROWLOG(LOGERROR() << "侦测到索引表更新列表非空！");
 		}
 
+		if (indexTableBindingList.size())
+		{
+			THROWLOG(LOGERROR() << "侦测到索引表绑定列表非空！");
+		}
+
 		if (indexTableCheckedList.size())
 		{
 			THROWLOG(LOGERROR() << "侦测到索引表检查列表非空！");
@@ -795,6 +800,18 @@ namespace Gear::Core
 		}
 	}
 
+	void GraphicsCommandExecuter::flushIndexTableBindingList()
+	{
+		for (Resource::IndexTable* const table : indexTableBindingList)
+		{
+			table->setBindingState(Resource::IndexTable::BindingState::NONE);
+
+			table->popFromBindingList();
+		}
+
+		indexTableBindingList.clear();
+	}
+
 	void GraphicsCommandExecuter::prepareDrawCallResources()
 	{
 		if (switchGraphicsPipelineState)
@@ -837,6 +854,8 @@ namespace Gear::Core
 		flushRenderTargetClearDescs();
 
 		resetDepthStencilClearDesc();
+
+		flushIndexTableBindingList();
 	}
 
 	void GraphicsCommandExecuter::prepareDispatchCallResources()
@@ -851,6 +870,8 @@ namespace Gear::Core
 		prepareIndexTables();
 
 		flushRootConstantBufferDescs<false>();
+
+		flushIndexTableBindingList();
 	}
 
 	void GraphicsCommandExecuter::resetGraphicsRootSignature()
@@ -952,11 +973,6 @@ namespace Gear::Core
 
 			//统一录制更新指令后，插入资源屏障，统一将缓冲区状态设置为 D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
 			commandList->flushResourceBarriers();
-
-			for (Resource::IndexTable* const table : indexTableUpdateList)
-			{
-				table->popFromUpdateList();
-			}
 
 			indexTableUpdateList.clear();
 		}

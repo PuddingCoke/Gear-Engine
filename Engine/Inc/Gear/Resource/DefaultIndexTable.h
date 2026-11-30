@@ -25,7 +25,7 @@ namespace Gear::Resource
 
 		~DefaultIndexTable();
 
-		//更新资源描述，是否真的需要刷新缓冲区由updateIndices决定
+		//更新资源描述，是否需要刷新缓冲区由 needUpdate 决定
 		template<size_t N>
 		void updateShaderResourceDescs(const ShaderResourceDesc(&descs)[N]);
 
@@ -35,7 +35,7 @@ namespace Gear::Resource
 
 		UpdateStruct getUpdateStruct() const override;
 
-		bool updateIndices() override;
+		void updateIndices() override;
 
 	private:
 
@@ -67,8 +67,14 @@ namespace Gear::Resource
 
 		initializeShaderResourceDescs(descs);
 
+		//影子数据保存着索引表的权威内容
+		for (uint32_t i = 0; i < N; i++)
+		{
+			shadowIndices[i] = descs[i].resourceIndex;
+		}
+
 		//缓冲区的内容此时是未定义的，因此第一次使用前必须上传一次
-		setUserUpdate(true);
+		setNeedUpdate(true);
 	}
 
 	template<size_t N>
@@ -76,7 +82,23 @@ namespace Gear::Resource
 	{
 		initializeShaderResourceDescs(descs);
 
-		setUserUpdate(true);
+		bool indicesChanged = false;
+
+		for (uint32_t i = 0; i < N; i++)
+		{
+			if (shadowIndices[i] != descs[i].resourceIndex)
+			{
+				shadowIndices[i] = descs[i].resourceIndex;
+
+				indicesChanged = true;
+			}
+		}
+
+		//已经标记需要更新时不撤销，因为上次更新的内容可能还没上传到GPU
+		if (indicesChanged)
+		{
+			setNeedUpdate(true);
+		}
 	}
 }
 

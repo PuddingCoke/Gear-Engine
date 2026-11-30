@@ -269,6 +269,8 @@ namespace Gear::Core
 
 		void setResourceState(const Resource::UAVClearDesc::TransitionDesc& desc);
 
+		void flushIndexTableBindingList();
+
 		void prepareDrawCallResources();
 
 		void prepareDispatchCallResources();
@@ -353,6 +355,9 @@ namespace Gear::Core
 
 		//存储检查过的是否需要更新的索引表来防止多次检查
 		std::vector<Resource::IndexTable*> indexTableCheckedList;
+
+		//存储每 draw / dispatch call 需要绑定的索引表
+		std::vector<Resource::IndexTable*> indexTableBindingList;
 
 		//存储需要更新的索引表
 		std::vector<Resource::IndexTable*> indexTableUpdateList;
@@ -468,52 +473,94 @@ namespace Gear::Core
 	template<D3D12Core::ShaderType ShaderType>
 	void GraphicsCommandExecuter::setConstantBuffer(Resource::IndexTable& indexTable)
 	{
-		D3D12Resource::Buffer* const buffer = indexTable.getBuffer();
+		const Resource::IndexTable::BindingState bindingState = indexTable.getBindingState();
 
-		//用户指定需要更新（那么是Defualt或Dynamic类型）
-		if (indexTable.getUserUpdate())
+		//转换 IndexTable 索引的资源的资源状态
+		if (bindingState != Resource::IndexTable::BindingState::ALL)
 		{
-			if (!indexTable.getInCheckedList() && !indexTable.getInUpdateList())
+			if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
 			{
-				//用户指定更新了，但是检查后可能发现索引没变，因此要检测这种情况
-				//这里要注意，updateIndices 会设置 userUpdate 为 false
-				const bool updated = indexTable.updateIndices();
-
-				indexTableCheckedList.push_back(&indexTable);
-
-				indexTable.pushToCheckedList();
-
-				//Dynamic 不用管，因为 buffer 为 nullptr
-				if (buffer)
+				if (bindingState != Resource::IndexTable::BindingState::PIXEL)
 				{
-					//如果真的更新了索引，那么表示缓冲区需要被更新，所以要把缓冲转换到 D3D12_RESOURCE_STATE_COPY_DEST 状态
-					if (updated)
+					if (bindingState == Resource::IndexTable::BindingState::NONE)
 					{
-						commandList->trackAndSetResourceState(buffer, D3D12_RESOURCE_STATE_COPY_DEST);
-
-						indexTableUpdateList.push_back(&indexTable);
-
-						indexTable.pushToUpdateList();
+						indexTable.setBindingState(Resource::IndexTable::BindingState::PIXEL);
 					}
-					//索引没有变化，直接转换到 D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER 状态
-					else
+					else if (bindingState == Resource::IndexTable::BindingState::NONPIXEL)
 					{
-						commandList->trackAndSetResourceState(
-							buffer, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+						indexTable.setBindingState(Resource::IndexTable::BindingState::ALL);
+					}
+
+					const Resource::ShaderResourceDesc::TransitionDesc* const transitionDescs =
+						indexTable.getTransitionDescsData();
+
+					const uint64_t numTransitionDescs = indexTable.getNumTransitionDescs();
+
+					for (uint64_t i = 0; i < numTransitionDescs; i++)
+					{
+						setResourceState(transitionDescs[i], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 					}
 				}
 			}
-		}
-		//用户未指定需要更新
-		else
-		{
-			//这里只需要处理 Default 情况，未指定更新的话，索引表可能在更新列表中，这表示它的转变状态为 D3D12_RESOURCE_STATE_COPY_DEST
-			//因此不能设置 D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER 转变状态
-			//所以如果不在更新列表中，直接转换到 D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER 状态
-			if (buffer && !indexTable.getInUpdateList())
+			else
 			{
-				commandList->trackAndSetResourceState(buffer,
-				                                      D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+				if (bindingState != Resource::IndexTable::BindingState::NONPIXEL)
+				{
+					if (bindingState == Resource::IndexTable::BindingState::NONE)
+					{
+						indexTable.setBindingState(Resource::IndexTable::BindingState::NONPIXEL);
+					}
+					else if (bindingState == Resource::IndexTable::BindingState::PIXEL)
+					{
+						indexTable.setBindingState(Resource::IndexTable::BindingState::ALL);
+					}
+
+					const Resource::ShaderResourceDesc::TransitionDesc* const transitionDescs =
+						indexTable.getTransitionDescsData();
+
+					const uint64_t numTransitionDescs = indexTable.getNumTransitionDescs();
+
+					for (uint64_t i = 0; i < numTransitionDescs; i++)
+					{
+						setResourceState(transitionDescs[i], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+					}
+				}
+			}
+
+			if(!indexTable.getInBindingList())
+			{
+				indexTableBindingList.push_back(&indexTable);
+
+				indexTable.pushToBindingList();
+			}
+		}
+
+		D3D12Resource::Buffer* const buffer = indexTable.getBuffer();
+
+		if (!indexTable.getInCheckedList())
+		{
+			indexTableCheckedList.push_back(&indexTable);
+
+			indexTable.pushToCheckedList();
+
+			if (indexTable.getNeedUpdate())
+			{
+				indexTable.updateIndices();
+
+				if (buffer)
+				{
+					commandList->trackAndSetResourceState(buffer, D3D12_RESOURCE_STATE_COPY_DEST);
+
+					indexTableUpdateList.push_back(&indexTable);
+				}
+			}
+			else
+			{
+				if (buffer)
+				{
+					commandList->trackAndSetResourceState(buffer,
+					                                      D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+				}
 			}
 		}
 
