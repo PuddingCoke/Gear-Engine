@@ -50,13 +50,18 @@
 
 #include <dxgi1_6.h>
 
+#include <unordered_map>
+
 namespace Gear::Core::RenderEngine
 {
 	class ImGuiToken
 	{
 	public:
 
-		ImGuiToken(const HWND hWnd, ImFont** mediumFont, ImFont** largeFont)
+		ImGuiToken(const HWND hWnd,
+		           ID3D12CommandQueue* const commandQueue,
+		           ImFont** mediumFont,
+		           ImFont** largeFont)
 		{
 			IMGUI_CHECKVERSION();
 			ImGui::CreateContext();
@@ -67,46 +72,35 @@ namespace Gear::Core::RenderEngine
 
 			ImGui::GetStyle().ScaleAllSizes(Utils::MainMonitor::getScale());
 
-			descriptorHandle = GlobalDescriptorHeap::getResourceHeap()->allocUnorderedDescriptor(1);
+			//1.92起字体尺寸与DPI解耦：字体按基准尺寸加载，显示尺寸由 FontScaleMain 统一缩放
+			ImGui::GetStyle().FontScaleMain = Utils::MainMonitor::getScale();
 
 			ImGui_ImplWin32_Init(hWnd);
-			ImGui_ImplDX12_Init(GraphicsDevice::get(),
-			                    Graphics::getFrameBufferCount(),
-			                    Graphics::backBufferFormat,
-			                    GlobalDescriptorHeap::getResourceHeap()->get(),
-			                    descriptorHandle->getCurrentCPUHandle(),
-			                    descriptorHandle->getCurrentGPUHandle());
+
+			ImGui_ImplDX12_InitInfo initInfo;
+			initInfo.Device = GraphicsDevice::get();
+			initInfo.CommandQueue = commandQueue;
+			initInfo.NumFramesInFlight = static_cast<int32_t>(Graphics::getFrameBufferCount());
+			initInfo.RTVFormat = Graphics::backBufferFormat;
+			initInfo.DSVFormat = DXGI_FORMAT_UNKNOWN;
+			initInfo.UserData = this;
+			initInfo.SrvDescriptorAllocFn = &ImGuiToken::allocSrvDescriptor;
+			initInfo.SrvDescriptorFreeFn = &ImGuiToken::freeSrvDescriptor;
+
+			ImGui_ImplDX12_Init(&initInfo);
 
 			//显示输入法的待选框
 			ImGui::GetMainViewport()->PlatformHandleRaw = (void*)hWnd;
 
-			ImFontGlyphRangesBuilder builder;
-
-			//加载常用汉字，GetGlyphRangesChineseSimplifiedCommon提供的汉字完全不够
-			std::vector<uint8_t> chineseCharacters =
-				Utils::File::readAllBinary(Utils::File::EngineAssetsPath(L"7000+symbols.txt"));
-
-			chineseCharacters.push_back('\0');
-
-			builder.AddText(reinterpret_cast<const char*>(chineseCharacters.data()));
-
-			//加载常用字符
-			builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
-
-			ImVector<ImWchar> ranges;
-
-			builder.BuildRanges(&ranges);
-
 			//加载微软雅黑字体
-			*mediumFont = io.Fonts->AddFontFromFileTTF(
-				"C:/Windows/Fonts/msyh.ttc", 18.f * Utils::MainMonitor::getScale(), nullptr, ranges.Data);
+			//1.92起字形按需加载，ImFontConfig::GlyphRanges 仅对 legacy 后端有效，无需预声明字表
+			*mediumFont =
+				io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/msyh.ttc", 18.f);
 
-			*largeFont = io.Fonts->AddFontFromFileTTF(
-				"C:/Windows/Fonts/msyh.ttc", 22.f * Utils::MainMonitor::getScale(), nullptr, ranges.Data);
+			*largeFont =
+				io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/msyh.ttc", 22.f);
 
 			io.FontDefault = *mediumFont;
-
-			io.Fonts->GetTexDataAsRGBA32(nullptr, nullptr, nullptr);
 		}
 
 		~ImGuiToken()
@@ -118,7 +112,34 @@ namespace Gear::Core::RenderEngine
 
 	private:
 
-		D3D12Core::DescriptorHandlePtr descriptorHandle;
+		static void allocSrvDescriptor(ImGui_ImplDX12_InitInfo* const info,
+		                               D3D12_CPU_DESCRIPTOR_HANDLE* const outCPUHandle,
+		                               D3D12_GPU_DESCRIPTOR_HANDLE* const outGPUHandle)
+		{
+			ImGuiToken* const token = static_cast<ImGuiToken*>(info->UserData);
+
+			UniquePtr<D3D12Core::DescriptorHandle> handle =
+				GlobalDescriptorHeap::getResourceHeap()->allocUnorderedDescriptor(1);
+
+			*outCPUHandle = handle->getCurrentCPUHandle();
+
+			*outGPUHandle = handle->getCurrentGPUHandle();
+
+			//持有描述符的句柄对象，析构时会自动归还描述符
+			token->srvHandles.emplace(outCPUHandle->ptr, std::move(handle));
+		}
+
+		static void freeSrvDescriptor(ImGui_ImplDX12_InitInfo* const info,
+		                              const D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle,
+		                              const D3D12_GPU_DESCRIPTOR_HANDLE)
+		{
+			ImGuiToken* const token = static_cast<ImGuiToken*>(info->UserData);
+
+			//析构句柄对象，自动归还描述符
+			token->srvHandles.erase(cpuHandle.ptr);
+		}
+
+		std::unordered_map<size_t, UniquePtr<D3D12Core::DescriptorHandle>> srvHandles;
 	};
 
 	struct RenderResourceToken
@@ -415,7 +436,7 @@ namespace Gear::Core::RenderEngine
 			LOGENGINE() << COLORIZE("开启", LogColor::brightGreen)
 						<< COLORIZE("ImGui", LogColor::brightMagenta);
 
-			imGuiToken = makeUnique<ImGuiToken>(hWnd, &mediumFont, &largeFont);
+			imGuiToken = makeUnique<ImGuiToken>(hWnd, getCommandQueue()->get(), &mediumFont, &largeFont);
 		}
 		else
 		{
