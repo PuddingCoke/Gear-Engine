@@ -260,12 +260,21 @@ namespace Gear::Resource
 		return buffer.get();
 	}
 
-	BufferView::UpdateStruct BufferView::getUpdateStruct(const void* const data, const uint64_t size)
+	UpdateSubStruct BufferView::getUpdateSubStruct() const
 	{
-		uploadHeaps[Graphics::getFrameBufferIndex()]->update(data, size);
+		if (!uploadHeaps)
+		{
+			THROWLOG(LOGERROR() << "上传堆未初始化，是否尝试更新 CPU 不可写的 BufferView？");
+		}
 
-		const UpdateStruct updateStruct = { buffer.get(),
-			                                uploadHeaps[Graphics::getFrameBufferIndex()].get() };
+		if (!uploadHeaps[Graphics::getFrameBufferIndex()])
+		{
+			THROWLOG(LOGERROR() << "上传堆未初始化，是否尝试更新 CPU 不可写的 BufferView？");
+		}
+
+		const UpdateSubStruct updateStruct = { .buffer = buffer.get(),
+			                                   .uploadHeap =
+			                                       uploadHeaps[Graphics::getFrameBufferIndex()].get() };
 
 		return updateStruct;
 	}
@@ -278,5 +287,10 @@ namespace Gear::Resource
 	BufferView::operator IndexBufferDesc() const
 	{
 		return getIndexBuffer();
+	}
+
+	BufferView::operator UpdateSubStruct() const
+	{
+		return getUpdateSubStruct();
 	}
 }

@@ -36,10 +36,7 @@ namespace Gear::Core::DynamicCBufferManager
 
 	private:
 
-		void copyRun(const uint8_t* const srcPtr,
-		             uint8_t* const dstPtr,
-		             const uint32_t runBegin,
-		             const uint32_t runEnd) const;
+		void copyRun(const uint8_t* const srcPtr, const uint32_t runBegin, const uint32_t runEnd) const;
 
 		//两级位图：第一级每个槽位1位(1表示空闲)，第二级每个第一级的字1位(1表示该字里还有空闲槽位)
 		//8192个槽位只需要128个第一级字和2个第二级字，分配和回收都是常数时间，且总能取到最低的空闲槽位
@@ -54,8 +51,6 @@ namespace Gear::Core::DynamicCBufferManager
 		const uint64_t numSubRegion;
 
 		UniquePtr<UniquePtr<D3D12Resource::UploadHeap>[]> uploadHeap;
-
-		UniquePtr<uint8_t*[]> mappedDataPtr;
 
 		UniquePtr<uint8_t[]> shadowData;
 
@@ -79,7 +74,6 @@ namespace Gear::Core::DynamicCBufferManager
 		subRegionSize(subRegionSize),
 		numSubRegion(numSubRegion),
 		uploadHeap(makeUnique<UniquePtr<D3D12Resource::UploadHeap>[]>(Graphics::getFrameBufferCount())),
-		mappedDataPtr(makeUnique<uint8_t*[]>(Graphics::getFrameBufferCount())),
 		shadowData(makeUnique<uint8_t[]>(subRegionSize * numSubRegion)),
 		freeMask{},
 		freeSummary{},
@@ -112,18 +106,18 @@ namespace Gear::Core::DynamicCBufferManager
 		{
 			uploadHeap[i] = makeUnique<D3D12Resource::UploadHeap>(subRegionSize * numSubRegion);
 
-			//这里有个技巧，上传堆可以保持映射状态，这样可以避免每帧映射和取消映射带来的开销，但是不要忘了析构时取消映射
-			mappedDataPtr[i] = static_cast<uint8_t*>(uploadHeap[i]->map());
+			//上传堆可以保持映射状态，这样可以避免每帧映射和取消映射带来的开销，但是不要忘了析构时取消映射
+			uploadHeap[i]->map();
 		}
 	}
 
 	DynamicCBufferRegion::~DynamicCBufferRegion()
 	{
-		if (uploadHeap.get())
+		if (uploadHeap)
 		{
 			for (uint32_t i = 0; i < Graphics::getFrameBufferCount(); i++)
 			{
-				if (uploadHeap[i].get())
+				if (uploadHeap[i])
 				{
 					uploadHeap[i]->unmap();
 				}
@@ -198,8 +192,6 @@ namespace Gear::Core::DynamicCBufferManager
 	{
 		std::lock_guard lock(mutex);
 
-		uint8_t* const dstPtr = mappedDataPtr[Graphics::getFrameBufferIndex()];
-
 		const uint8_t* const srcPtr = shadowData.get();
 
 		//待处理的连续区间[runBegin, runEnd)
@@ -243,7 +235,7 @@ namespace Gear::Core::DynamicCBufferManager
 				}
 				else
 				{
-					copyRun(srcPtr, dstPtr, runBegin, runEnd);
+					copyRun(srcPtr, runBegin, runEnd);
 
 					runBegin = runBeginCandidate;
 
@@ -257,14 +249,13 @@ namespace Gear::Core::DynamicCBufferManager
 			}
 		}
 
-		copyRun(srcPtr, dstPtr, runBegin, runEnd);
+		copyRun(srcPtr, runBegin, runEnd);
 
 		//已创建的最高槽位+1，直接供recordCommands里那条copyBufferRegion使用
 		numUpdateSubRegion = runEnd;
 	}
 
 	void DynamicCBufferRegion::copyRun(const uint8_t* const srcPtr,
-	                                   uint8_t* const dstPtr,
 	                                   const uint32_t runBegin,
 	                                   const uint32_t runEnd) const
 	{
@@ -273,9 +264,10 @@ namespace Gear::Core::DynamicCBufferManager
 			return;
 		}
 
-		memcpy(dstPtr + runBegin * subRegionSize,
-		       srcPtr + runBegin * subRegionSize,
-		       static_cast<size_t>(runEnd - runBegin) * subRegionSize);
+		uploadHeap[Graphics::getFrameBufferIndex()]->update(runBegin * subRegionSize,
+		                                                    srcPtr + runBegin * subRegionSize,
+		                                                    static_cast<size_t>(runEnd - runBegin) *
+		                                                        subRegionSize);
 	}
 
 	uint64_t DynamicCBufferRegion::getUpdateSize() const

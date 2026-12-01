@@ -41,29 +41,22 @@ namespace Gear::Core
 	{
 	}
 
-	void GraphicsContext::updateBuffer(Resource::BufferView& bufferView,
+	void GraphicsContext::updateBuffer(const Resource::UpdateSubStruct& updateSubStruct,
 	                                   const void* const data,
 	                                   const uint32_t size)
 	{
-		const Resource::BufferView::UpdateStruct updateStruct = bufferView.getUpdateStruct(data, size);
+		updateSubStruct.uploadHeap->update(0, data, size);
+
+		const Resource::UpdateStruct updateStruct = {
+			.subStruct = { .buffer = updateSubStruct.buffer, .uploadHeap = updateSubStruct.uploadHeap },
+			.dstOffset = 0,
+			.srcOffset = 0,
+			.numBytes = size
+		};
 
 		auto* const command = UpdateBufferCommand::acquire();
 
-		command->set(updateStruct.buffer, updateStruct.uploadHeap, size);
-
-		pushGraphicsCommand(command);
-	}
-
-	void GraphicsContext::updateBuffer(Resource::DefaultCBuffer& defaultCBuffer,
-	                                   const void* const data,
-	                                   const uint32_t size)
-	{
-		const Resource::DefaultCBuffer::UpdateStruct updateStruct =
-			defaultCBuffer.getUpdateStruct(data, size);
-
-		auto* const command = UpdateBufferCommand::acquire();
-
-		command->set(updateStruct.buffer, updateStruct.uploadHeap, size);
+		command->set(updateStruct);
 
 		pushGraphicsCommand(command);
 	}
@@ -98,32 +91,32 @@ namespace Gear::Core
 		setShaderConstants<D3D12Core::ShaderType::COMPUTE>(numValues, data, offset);
 	}
 
-	void GraphicsContext::setVSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
+	void GraphicsContext::setVSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::VERTEX>(constantBuffer);
 	}
 
-	void GraphicsContext::setHSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
+	void GraphicsContext::setHSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::HULL>(constantBuffer);
 	}
 
-	void GraphicsContext::setDSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
+	void GraphicsContext::setDSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::DOMAIN>(constantBuffer);
 	}
 
-	void GraphicsContext::setGSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
+	void GraphicsContext::setGSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::GEOMETRY>(constantBuffer);
 	}
 
-	void GraphicsContext::setPSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
+	void GraphicsContext::setPSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::PIXEL>(constantBuffer);
 	}
 
-	void GraphicsContext::setCSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
+	void GraphicsContext::setCSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::COMPUTE>(constantBuffer);
 	}
@@ -576,6 +569,7 @@ namespace Gear::Core
 	void GraphicsContext::end()
 	{
 		//执行所有命令
+
 		if (graphicsCommands.size())
 		{
 			for (auto* const command : graphicsCommands)

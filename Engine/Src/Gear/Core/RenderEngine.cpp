@@ -187,7 +187,7 @@ namespace Gear::Core::RenderEngine
 
 		D3D12Core::CommandQueue* getCommandQueue() const;
 
-		const Resource::ImmutableCBuffer* getEngineGlobalCBuffer() const;
+		D3D12_GPU_VIRTUAL_ADDRESS getEngineGlobalCBufferAddress() const;
 
 		void updateFrameBufferIndex();
 
@@ -486,9 +486,9 @@ namespace Gear::Core::RenderEngine
 		return commandQueue.get();
 	}
 
-	const Resource::ImmutableCBuffer* RenderEngineImpl::getEngineGlobalCBuffer() const
+	D3D12_GPU_VIRTUAL_ADDRESS RenderEngineImpl::getEngineGlobalCBufferAddress() const
 	{
-		return engineGlobalCBuffer.get();
+		return engineGlobalCBuffer->getGPUAddress();
 	}
 
 	void RenderEngineImpl::updateFrameBufferIndex()
@@ -993,9 +993,9 @@ namespace Gear::Core::RenderEngine
 		return impl->getCommandQueue();
 	}
 
-	const Resource::ImmutableCBuffer* getEngineGlobalCBuffer()
+	D3D12_GPU_VIRTUAL_ADDRESS getEngineGlobalCBufferAddress()
 	{
-		return impl->getEngineGlobalCBuffer();
+		return impl->getEngineGlobalCBufferAddress();
 	}
 
 	bool getDisplayImGuiSurface()

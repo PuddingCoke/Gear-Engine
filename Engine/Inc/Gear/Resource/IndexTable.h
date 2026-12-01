@@ -39,15 +39,6 @@ namespace Gear::Resource
 
 		virtual D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const = 0;
 
-		struct UpdateStruct
-		{
-			Core::D3D12Resource::Buffer* const buffer;
-
-			Core::D3D12Resource::UploadHeap* const uploadHeap;
-
-			const uint64_t size;
-		};
-
 		//只有 needUpdate 为真且 updateIndices 被调用后才能调用，仅默认类型的索引表有效
 		virtual UpdateStruct getUpdateStruct() const = 0;
 

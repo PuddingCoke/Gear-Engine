@@ -19,17 +19,25 @@ namespace Gear::Core::D3D12Resource
 
 		void operator=(const UploadHeap&) = delete;
 
-		UploadHeap(const uint64_t size, const D3D12_HEAP_FLAGS flags = D3D12_HEAP_FLAG_NONE);
+		UploadHeap(const uint64_t sizeParam, const D3D12_HEAP_FLAGS flagsParam = D3D12_HEAP_FLAG_NONE);
 
 		UploadHeap(UploadHeap&);
 
 		virtual ~UploadHeap();
 
-		void* map() const;
+		bool getMapped();
 
-		void unmap() const;
+		void map();
 
-		void update(const void* const data, const uint64_t size) const;
+		void unmap();
+
+		void update(const uint64_t dstOffset, const void* const srcPtr, const uint64_t srcSize);
+
+	private:
+
+		const uint64_t size;
+
+		void* dstPtr;
 	};
 }
 

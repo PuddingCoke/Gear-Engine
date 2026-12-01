@@ -38,7 +38,7 @@ namespace Gear::Resource
 	{
 	}
 
-	ShaderResourceDesc ImmutableCBuffer::getBufferIndex()
+	ShaderResourceDesc ImmutableCBuffer::getBufferIndex() const
 	{
 		const ShaderResourceDesc desc = {
 			.transitionDesc = { .type = ShaderResourceDesc::TransitionDesc::BUFFER,
@@ -48,6 +48,24 @@ namespace Gear::Resource
 		};
 
 		return desc;
+	}
+
+	ConstantBufferDesc ImmutableCBuffer::getConstantBufferDesc() const
+	{
+		const ConstantBufferDesc constantBufferDesc = { .transitionDesc = { .buffer = buffer.get() },
+			                                            .gpuAddress = gpuAddress };
+
+		return constantBufferDesc;
+	}
+
+	ImmutableCBuffer::operator ShaderResourceDesc() const
+	{
+		return getBufferIndex();
+	}
+
+	ImmutableCBuffer::operator ConstantBufferDesc() const
+	{
+		return getConstantBufferDesc();
 	}
 
 	D3D12_GPU_VIRTUAL_ADDRESS ImmutableCBuffer::getGPUAddress() const

@@ -56,11 +56,8 @@ namespace Gear::Core
 
 		~GraphicsContext();
 
-		//更新高级缓冲对象
-		void updateBuffer(Resource::BufferView& bufferView, const void* const data, const uint32_t size);
-
-		//更新默认常量缓冲
-		void updateBuffer(Resource::DefaultCBuffer& defaultCBuffer,
+		//更新缓冲
+		void updateBuffer(const Resource::UpdateSubStruct& updateSubStruct,
 		                  const void* const data,
 		                  const uint32_t size);
 
@@ -120,17 +117,17 @@ namespace Gear::Core
 
 		void setCSConstants(const uint32_t numValues, const void* const data, uint32_t& offset);
 
-		void setVSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
+		void setVSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
-		void setHSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
+		void setHSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
-		void setDSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
+		void setDSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
-		void setGSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
+		void setGSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
-		void setPSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
+		void setPSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
-		void setCSConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
+		void setCSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
 		void setVSConstantBuffer(Resource::IndexTable& indexTable);
 
@@ -269,7 +266,7 @@ namespace Gear::Core
 		void flushShaderConstants();
 
 		template<D3D12Core::ShaderType ShaderType>
-		void setShaderConstantBuffer(Resource::ImmutableCBuffer& constantBuffer);
+		void setShaderConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
 		template<D3D12Core::ShaderType ShaderType>
 		void setShaderConstantBuffer(Resource::IndexTable& indexTable);
@@ -620,7 +617,7 @@ namespace Gear::Core
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
-	void GraphicsContext::setShaderConstantBuffer(Resource::ImmutableCBuffer& constantBuffer)
+	void GraphicsContext::setShaderConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
 		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{

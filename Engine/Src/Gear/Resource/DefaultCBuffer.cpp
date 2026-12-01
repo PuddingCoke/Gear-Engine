@@ -6,30 +6,29 @@ namespace Gear::Resource
 {
 	DefaultCBuffer::DefaultCBuffer(D3D12Resource::BufferPtr bufferPtr) :
 		ImmutableCBuffer(std::move(bufferPtr)),
-		uploadHeaps(makeUnique<UniquePtr<D3D12Resource::UploadHeap>[]>(Graphics::getFrameBufferCount())),
-		dataPtrs(makeShared<void*[]>(Graphics::getFrameBufferCount()))
+		uploadHeaps(makeUnique<UniquePtr<D3D12Resource::UploadHeap>[]>(Graphics::getFrameBufferCount()))
 	{
 		for (uint32_t i = 0; i < Graphics::getFrameBufferCount(); i++)
 		{
 			uploadHeaps[i] = makeUnique<D3D12Resource::UploadHeap>(buffer->getSize());
 
-			dataPtrs[i] = uploadHeaps[i]->map();
+			uploadHeaps[i]->map();
 		}
 	}
 
 #pragma message("TODO: DefaultCBuffer 的拷贝构造尚未完成（uploadHeaps 为 nullptr）")
 	DefaultCBuffer::DefaultCBuffer(const DefaultCBuffer& scb) :
-		ImmutableCBuffer(scb), uploadHeaps(nullptr), dataPtrs(scb.dataPtrs)
+		ImmutableCBuffer(scb), uploadHeaps(nullptr)
 	{
 	}
 
 	DefaultCBuffer::~DefaultCBuffer()
 	{
-		if (uploadHeaps.get())
+		if (uploadHeaps)
 		{
 			for (uint32_t i = 0; i < Graphics::getFrameBufferCount(); i++)
 			{
-				if (uploadHeaps[i].get())
+				if (uploadHeaps[i])
 				{
 					uploadHeaps[i]->unmap();
 				}
@@ -37,12 +36,27 @@ namespace Gear::Resource
 		}
 	}
 
-	DefaultCBuffer::UpdateStruct DefaultCBuffer::getUpdateStruct(const void* const data, const uint64_t size)
+	UpdateSubStruct DefaultCBuffer::getUpdateSubStruct() const
 	{
-		memcpy(dataPtrs[Graphics::getFrameBufferIndex()], data, size);
+		if (!uploadHeaps)
+		{
+			THROWLOG(LOGERROR() << "上传堆未初始化");
+		}
 
-		const UpdateStruct updateStruct = { buffer.get(), uploadHeaps[Graphics::getFrameBufferIndex()].get() };
+		if (!uploadHeaps[Graphics::getFrameBufferIndex()])
+		{
+			THROWLOG(LOGERROR() << "上传堆未初始化");
+		}
+
+		const UpdateSubStruct updateStruct = { .buffer = buffer.get(),
+			                                   .uploadHeap =
+			                                       uploadHeaps[Graphics::getFrameBufferIndex()].get() };
 
 		return updateStruct;
+	}
+
+	DefaultCBuffer::operator UpdateSubStruct() const
+	{
+		return getUpdateSubStruct();
 	}
 }

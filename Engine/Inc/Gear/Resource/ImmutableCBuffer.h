@@ -23,7 +23,13 @@ namespace Gear::Resource
 
 		~ImmutableCBuffer();
 
-		ShaderResourceDesc getBufferIndex();
+		ShaderResourceDesc getBufferIndex() const;
+
+		ConstantBufferDesc getConstantBufferDesc() const;
+
+		operator ShaderResourceDesc() const;
+
+		operator ConstantBufferDesc() const;
 
 		D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const;
 

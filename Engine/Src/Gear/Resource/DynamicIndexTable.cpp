@@ -17,7 +17,7 @@ namespace Gear::Resource
 		return cbuffer->getGPUAddress();
 	}
 
-	IndexTable::UpdateStruct DynamicIndexTable::getUpdateStruct() const
+	UpdateStruct DynamicIndexTable::getUpdateStruct() const
 	{
 		THROWLOG(LOGERROR() << "动态类型的索引表不需要更新缓冲区！");
 	}

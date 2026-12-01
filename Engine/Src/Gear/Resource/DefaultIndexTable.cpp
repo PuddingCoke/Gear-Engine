@@ -1,4 +1,4 @@
-﻿#include <Gear/Resource/DefaultIndexTable.h>
+#include <Gear/Resource/DefaultIndexTable.h>
 
 namespace Gear::Resource
 {
@@ -16,12 +16,17 @@ namespace Gear::Resource
 		return cbuffer->getGPUAddress();
 	}
 
-	IndexTable::UpdateStruct DefaultIndexTable::getUpdateStruct() const
+	UpdateStruct DefaultIndexTable::getUpdateStruct() const
 	{
-		const DefaultCBuffer::UpdateStruct updateStruct =
-			cbuffer->getUpdateStruct(shadowIndices, byteSize);
+		const UpdateSubStruct updateSubStruct = cbuffer->getUpdateSubStruct();
 
-		return { updateStruct.buffer, updateStruct.uploadHeap, byteSize };
+		updateSubStruct.uploadHeap->update(0, shadowIndices, byteSize);
+
+		const UpdateStruct updateStruct = {
+			.subStruct = updateSubStruct, .dstOffset = 0, .srcOffset = 0, .numBytes = byteSize
+		};
+
+		return updateStruct;
 	}
 
 	void DefaultIndexTable::updateIndices()

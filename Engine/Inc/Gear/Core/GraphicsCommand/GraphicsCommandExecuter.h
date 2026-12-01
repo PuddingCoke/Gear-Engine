@@ -9,10 +9,6 @@
 
 #include <Gear/Core/D3D12Core/ComputeState.h>
 
-#include <Gear/Resource/BufferView.h>
-
-#include <Gear/Resource/DefaultCBuffer.h>
-
 #include <Gear/Resource/IndexTable.h>
 
 #include <Gear/Utils/StaticVector.h>
@@ -34,9 +30,7 @@ namespace Gear::Core
 		GraphicsCommandExecuter();
 
 		//将上传堆中的数据拷贝到缓冲
-		void updateBuffer(D3D12Resource::Buffer* const buffer,
-		                  D3D12Resource::UploadHeap* const uploadHeap,
-		                  const uint64_t size) const;
+		void updateBuffer(const Resource::UpdateStruct& updateStruct) const;
 
 		void setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState);
 
@@ -97,7 +91,7 @@ namespace Gear::Core
 		                        const uint32_t constantWriteOffset);
 
 		template<D3D12Core::ShaderType ShaderType>
-		void setConstantBuffer(const Resource::ImmutableCBuffer& constantBuffer);
+		void setConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
 		template<D3D12Core::ShaderType ShaderType>
 		void setConstantBuffer(Resource::IndexTable& indexTable);
@@ -269,6 +263,8 @@ namespace Gear::Core
 
 		void setResourceState(const Resource::UAVClearDesc::TransitionDesc& desc);
 
+		void setResourceState(const Resource::ConstantBufferDesc::TransitionDesc& desc);
+
 		void flushIndexTableBindingList();
 
 		void prepareDrawCallResources();
@@ -426,11 +422,9 @@ namespace Gear::Core
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
-	void GraphicsCommandExecuter::setConstantBuffer(const Resource::ImmutableCBuffer& constantBuffer)
+	void GraphicsCommandExecuter::setConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
-		D3D12Resource::Buffer* const buffer = constantBuffer.getBuffer();
-
-		commandList->trackAndSetResourceState(buffer, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+		setResourceState(constantBuffer.transitionDesc);
 
 		uint32_t rootParameterIndex = 0;
 
@@ -467,7 +461,7 @@ namespace Gear::Core
 			rootParameterIndex = getGraphicsRootSignature()->getMSConstantBufferParameterIndex();
 		}
 
-		pushRootConstantBufferDesc({ rootParameterIndex, constantBuffer.getGPUAddress() });
+		pushRootConstantBufferDesc({ rootParameterIndex, constantBuffer.gpuAddress });
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -527,7 +521,7 @@ namespace Gear::Core
 				}
 			}
 
-			if(!indexTable.getInBindingList())
+			if (!indexTable.getInBindingList())
 			{
 				indexTableBindingList.push_back(&indexTable);
 

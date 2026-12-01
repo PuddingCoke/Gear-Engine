@@ -13,19 +13,13 @@ namespace Gear::Core
 	{
 	public:
 
-		void set(D3D12Resource::Buffer* const bufferParam,
-		         D3D12Resource::UploadHeap* const uploadHeapParam,
-		         const uint64_t sizeParam);
+		void set(const Resource::UpdateStruct& updateStructParam);
 
 		void execute(GraphicsCommandExecuter& executer) override;
 
 	private:
 
-		D3D12Resource::Buffer* buffer;
-
-		D3D12Resource::UploadHeap* uploadHeap;
-
-		uint64_t size;
+		Resource::UpdateStruct updateStruct;
 	};
 }
 

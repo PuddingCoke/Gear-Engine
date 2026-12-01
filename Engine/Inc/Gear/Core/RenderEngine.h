@@ -3,16 +3,9 @@
 #ifndef _GEAR_CORE_RENDERENGINE_H_
 #define _GEAR_CORE_RENDERENGINE_H_
 
+#include <directx/d3d12.h>
+
 struct ImFont;
-
-struct ID3D12CommandQueue;
-
-struct D3D12_CPU_DESCRIPTOR_HANDLE;
-
-namespace Gear::Resource
-{
-	class ImmutableCBuffer;
-}
 
 namespace Gear::Core
 {
@@ -48,7 +41,7 @@ namespace Gear::Core
 
 		D3D12Core::CommandQueue* getCommandQueue();
 
-		const Resource::ImmutableCBuffer* getEngineGlobalCBuffer();
+		D3D12_GPU_VIRTUAL_ADDRESS getEngineGlobalCBufferAddress();
 
 		bool getDisplayImGuiSurface();
 

@@ -176,7 +176,7 @@ namespace Gear::Core
 
 		UniquePtr<D3D12Resource::UploadHeap> uploadHeap = makeUnique<D3D12Resource::UploadHeap>(dataSize);
 
-		uploadHeap->update(data, dataSize);
+		uploadHeap->update(0ull, data, dataSize);
 
 		//uploadHeap由deferredRelease保管，生命周期覆盖到命令执行完毕
 		context->pushGraphicsCommand(makeLambdaCommand([buffer = buffer.get(),

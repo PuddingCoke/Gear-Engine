@@ -23,19 +23,13 @@ namespace Gear::Resource
 
 		~DefaultCBuffer();
 
-		struct UpdateStruct
-		{
-			D3D12Resource::Buffer* const buffer;
-			D3D12Resource::UploadHeap* const uploadHeap;
-		};
+		UpdateSubStruct getUpdateSubStruct() const;
 
-		UpdateStruct getUpdateStruct(const void* const data, const uint64_t size);
+		operator UpdateSubStruct() const;
 
 	private:
 
 		UniquePtr<UniquePtr<D3D12Resource::UploadHeap>[]> uploadHeaps;
-
-		SharedPtr<void*[]> dataPtrs;
 	};
 }
 

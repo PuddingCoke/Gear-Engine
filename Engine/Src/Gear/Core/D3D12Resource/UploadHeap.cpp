@@ -2,41 +2,92 @@
 
 namespace Gear::Core::D3D12Resource
 {
-	UploadHeap::UploadHeap(const uint64_t size, const D3D12_HEAP_FLAGS flags) :
+	UploadHeap::UploadHeap(const uint64_t sizeParam, const D3D12_HEAP_FLAGS flagsParam) :
 		D3D12ResourceBase(CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD),
-	                      flags,
-	                      CD3DX12_RESOURCE_DESC::Buffer(size),
+	                      flagsParam,
+	                      CD3DX12_RESOURCE_DESC::Buffer(sizeParam),
 	                      false,
 	                      D3D12_RESOURCE_STATE_GENERIC_READ,
-	                      nullptr)
+	                      nullptr),
+		size(sizeParam),
+		dstPtr(nullptr)
 	{
 	}
 
-	UploadHeap::UploadHeap(UploadHeap& heap) : D3D12ResourceBase(heap)
+#pragma message("上传堆拷贝可能无意义，目前也没想到什么需要共享上传堆的用途，稍后确认是否要禁止上传堆的拷贝")
+	UploadHeap::UploadHeap(UploadHeap& heap) : D3D12ResourceBase(heap), size(heap.size), dstPtr(nullptr)
 	{
 	}
 
 	UploadHeap::~UploadHeap()
 	{
+		if (dstPtr)
+		{
+			unmap();
+		}
 	}
 
-	void* UploadHeap::map() const
+	bool UploadHeap::getMapped()
 	{
-		const CD3DX12_RANGE readRange(0, 0);
-		void* dataPtr = nullptr;
-		getResource()->Map(0, &readRange, &dataPtr);
-		return dataPtr;
+		return dstPtr != nullptr;
 	}
 
-	void UploadHeap::unmap() const
+	void UploadHeap::map()
 	{
-		getResource()->Unmap(0, nullptr);
+		if (dstPtr == nullptr)
+		{
+			const CD3DX12_RANGE readRange(0, 0);
+
+			getResource()->Map(0, &readRange, &dstPtr);
+		}
 	}
 
-	void UploadHeap::update(const void* const data, const uint64_t size) const
+	void UploadHeap::unmap()
 	{
-		void* const dataPtr = map();
-		memcpy(dataPtr, data, size);
-		unmap();
+		if (dstPtr != nullptr)
+		{
+			getResource()->Unmap(0, nullptr);
+
+			dstPtr = nullptr;
+		}
+	}
+
+	void UploadHeap::update(const uint64_t dstOffset, const void* const srcPtr, const uint64_t srcSize)
+	{
+		if (srcSize == 0)
+		{
+			return;
+		}
+
+		if (dstOffset + srcSize > size)
+		{
+			THROWLOG(LOGERROR() << "更新末尾(" << (dstOffset + srcSize) << ")超出了上传堆末尾(" << size
+			                    << ")");
+		}
+
+		if (srcPtr == nullptr)
+		{
+			THROWLOG(LOGERROR() << "源指针不能为空");
+		}
+
+		if (dstPtr == nullptr)
+		{
+			if (dstOffset != 0)
+			{
+				THROWLOG(LOGERROR() << "更新未预先映射的上传堆时" << TOSTRING(dstOffset) << "必须为0，当前为"
+				                    << dstOffset);
+			}
+
+			map();
+
+			memcpy(static_cast<uint8_t*>(dstPtr) + dstOffset, srcPtr, srcSize);
+
+			unmap();
+		}
+		//对于这种情况来说，外界会管理上传堆的映射状态，因此直接进行拷贝
+		else
+		{
+			memcpy(static_cast<uint8_t*>(dstPtr) + dstOffset, srcPtr, srcSize);
+		}
 	}
 }

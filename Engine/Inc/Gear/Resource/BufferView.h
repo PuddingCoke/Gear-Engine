@@ -45,17 +45,13 @@ namespace Gear::Resource
 
 		D3D12Resource::Buffer* getBuffer() const;
 
-		struct UpdateStruct
-		{
-			D3D12Resource::Buffer* const buffer;
-			D3D12Resource::UploadHeap* const uploadHeap;
-		};
-
-		UpdateStruct getUpdateStruct(const void* const data, const uint64_t size);
+		UpdateSubStruct getUpdateSubStruct() const;
 
 		operator VertexBufferDesc() const;
 
 		operator IndexBufferDesc() const;
+
+		operator UpdateSubStruct() const;
 
 	private:
 

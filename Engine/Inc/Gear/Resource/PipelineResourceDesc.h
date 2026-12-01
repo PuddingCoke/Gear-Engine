@@ -10,10 +10,30 @@ namespace Gear::Core::D3D12Resource
 	class Buffer;
 
 	class Texture;
+
+	class UploadHeap;
 }
 
 namespace Gear::Resource
 {
+	struct UpdateSubStruct
+	{
+		Core::D3D12Resource::Buffer* buffer;
+		
+		Core::D3D12Resource::UploadHeap* uploadHeap;
+	};
+
+	struct UpdateStruct
+	{
+		UpdateSubStruct subStruct;
+
+		uint64_t dstOffset;
+
+		uint64_t srcOffset;
+
+		uint64_t numBytes;
+	};
+
 	struct ShaderResourceDesc
 	{
 		struct TransitionDesc
@@ -130,6 +150,16 @@ namespace Gear::Resource
 		D3D12_CPU_DESCRIPTOR_HANDLE viewCPUHandle;
 
 		ID3D12Resource* resource;
+	};
+
+	struct ConstantBufferDesc
+	{
+		struct TransitionDesc
+		{
+			Core::D3D12Resource::Buffer* buffer;
+		} transitionDesc;
+
+		D3D12_GPU_VIRTUAL_ADDRESS gpuAddress;
 	};
 }
 

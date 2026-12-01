@@ -12,19 +12,19 @@ namespace Gear::Core
 	{
 	public:
 
-		void set(const Resource::ImmutableCBuffer& immutableCBufferParam)
+		void set(const Resource::ConstantBufferDesc& constantBufferDescParam)
 		{
-			immutableCBuffer = &immutableCBufferParam;
+			constantBufferDesc = constantBufferDescParam;
 		}
 
 		void execute(GraphicsCommandExecuter& executer) override
 		{
-			executer.setConstantBuffer<ShaderType>(*immutableCBuffer);
+			executer.setConstantBuffer<ShaderType>(constantBufferDesc);
 		}
 
 	private:
 
-		const Resource::ImmutableCBuffer* immutableCBuffer;
+		Resource::ConstantBufferDesc constantBufferDesc;
 	};
 
 	using SetVSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::VERTEX>;

@@ -90,15 +90,17 @@ namespace Gear::Core
 		resetTrackedStates();
 	}
 
-	void GraphicsCommandExecuter::updateBuffer(D3D12Resource::Buffer* const buffer,
-	                                           D3D12Resource::UploadHeap* const uploadHeap,
-	                                           const uint64_t size) const
+	void GraphicsCommandExecuter::updateBuffer(const Resource::UpdateStruct& updateStruct) const
 	{
-		commandList->trackAndSetResourceState(buffer, D3D12_RESOURCE_STATE_COPY_DEST);
+		commandList->trackAndSetResourceState(updateStruct.subStruct.buffer, D3D12_RESOURCE_STATE_COPY_DEST);
 
 		commandList->flushResourceBarriers();
 
-		commandList->copyBufferRegion(buffer, 0, uploadHeap, 0, size);
+		commandList->copyBufferRegion(updateStruct.subStruct.buffer,
+		                              updateStruct.dstOffset,
+		                              updateStruct.subStruct.uploadHeap,
+		                              updateStruct.srcOffset,
+		                              updateStruct.numBytes);
 	}
 
 	void GraphicsCommandExecuter::setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState)
@@ -682,7 +684,7 @@ namespace Gear::Core
 
 			commandList->setGraphicsRootConstantBuffer(
 				D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
-				RenderEngine::getEngineGlobalCBuffer()->getGPUAddress());
+				RenderEngine::getEngineGlobalCBufferAddress());
 		}
 	}
 
@@ -696,7 +698,7 @@ namespace Gear::Core
 
 			commandList->setComputeRootConstantBuffer(
 				D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
-				RenderEngine::getEngineGlobalCBuffer()->getGPUAddress());
+				RenderEngine::getEngineGlobalCBufferAddress());
 		}
 	}
 
@@ -798,6 +800,11 @@ namespace Gear::Core
 			commandList->trackAndSetResourceState(
 				desc.textureDesc.texture, desc.textureDesc.mipSlice, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 		}
+	}
+
+	void GraphicsCommandExecuter::setResourceState(const Resource::ConstantBufferDesc::TransitionDesc& desc)
+	{
+		commandList->trackAndSetResourceState(desc.buffer, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 	}
 
 	void GraphicsCommandExecuter::flushIndexTableBindingList()
@@ -960,14 +967,17 @@ namespace Gear::Core
 		{
 			for (Resource::IndexTable* const table : indexTableUpdateList)
 			{
-				const Resource::IndexTable::UpdateStruct updateStruct = table->getUpdateStruct();
+				const Resource::UpdateStruct updateStruct = table->getUpdateStruct();
 
 				//统一录制更新指令
-				commandList->copyBufferRegion(
-					updateStruct.buffer, 0, updateStruct.uploadHeap, 0, updateStruct.size);
+				commandList->copyBufferRegion(updateStruct.subStruct.buffer,
+				                              updateStruct.dstOffset,
+				                              updateStruct.subStruct.uploadHeap,
+				                              updateStruct.srcOffset,
+				                              updateStruct.numBytes);
 
 				//记录转变状态，稍后统一插入资源屏障
-				commandList->trackAndSetResourceState(updateStruct.buffer,
+				commandList->trackAndSetResourceState(updateStruct.subStruct.buffer,
 				                                      D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 			}
 
