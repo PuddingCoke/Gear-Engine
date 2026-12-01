@@ -94,22 +94,6 @@ namespace Gear::Core
 
 			return layouts;
 		}
-
-		//UpdateSubresources后半段：录制拷贝指令
-		void recordUploadCopies(ID3D12GraphicsCommandList* const commandList,
-		                        ID3D12Resource* const destinationResource,
-		                        ID3D12Resource* const intermediateResource,
-		                        const uint32_t firstSubresource,
-		                        const std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>& layouts)
-		{
-			for (uint32_t i = 0; i < static_cast<uint32_t>(layouts.size()); i++)
-			{
-				const CD3DX12_TEXTURE_COPY_LOCATION dst(destinationResource, i + firstSubresource);
-				const CD3DX12_TEXTURE_COPY_LOCATION src(intermediateResource, layouts[i]);
-
-				commandList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-			}
-		}
 	}
 
 	ResourceManager::ResourceManager() :
@@ -178,19 +162,13 @@ namespace Gear::Core
 
 		uploadHeap->update(0ull, data, dataSize);
 
-		//uploadHeap由deferredRelease保管，生命周期覆盖到命令执行完毕
-		context->pushGraphicsCommand(makeLambdaCommand([buffer = buffer.get(),
-		                                                uploadHeap = uploadHeap.get(),
-		                                                dataSize](GraphicsCommandExecuter& executer)
-		{
-			D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();
+		const Resource::BufferUpdateDesc updateDesc = { .source = { .buffer = buffer.get(),
+			                                                        .uploadHeap = uploadHeap.get() },
+			                                            .dstOffset = 0ull,
+			                                            .srcOffset = 0ull,
+			                                            .numBytes = dataSize };
 
-			commandList->trackAndSetResourceState(buffer, D3D12_RESOURCE_STATE_COPY_DEST);
-
-			commandList->flushResourceBarriers();
-
-			commandList->copyBufferRegion(buffer, 0, uploadHeap, 0, dataSize);
-		}));
+		context->updateResource(updateDesc);
 
 		deferredRelease(std::move(uploadHeap));
 
@@ -251,12 +229,12 @@ namespace Gear::Core
 			const std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts =
 				writeUploadHeap(texture->getResource(), uploadHeap->getResource(), 0, 0, 1, &subresource);
 
-			context->pushGraphicsCommand(makeLambdaCommand([dst = texture->getResource(),
-			                                                src = uploadHeap->getResource(),
-			                                                layouts](GraphicsCommandExecuter& executer)
-			{
-				recordUploadCopies(executer.getCommandList()->get(), dst, src, 0, layouts);
-			}));
+			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
+				                                                         .uploadHeap = uploadHeap.get() },
+				                                             .firstSubresource = 0,
+				                                             .layouts = layouts };
+
+			context->updateResource(updateDesc);
 
 			deferredRelease(std::move(uploadHeap));
 		}
@@ -297,12 +275,12 @@ namespace Gear::Core
 			                    numSubresources,
 			                    subresources.data());
 
-			context->pushGraphicsCommand(makeLambdaCommand([dst = texture->getResource(),
-			                                                src = uploadHeap->getResource(),
-			                                                layouts](GraphicsCommandExecuter& executer)
-			{
-				recordUploadCopies(executer.getCommandList()->get(), dst, src, 0, layouts);
-			}));
+			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
+				                                                         .uploadHeap = uploadHeap.get() },
+				                                             .firstSubresource = 0,
+				                                             .layouts = layouts };
+
+			context->updateResource(updateDesc);
 
 			deferredRelease(std::move(uploadHeap));
 		}
@@ -347,12 +325,12 @@ namespace Gear::Core
 			const std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts =
 				writeUploadHeap(texture->getResource(), uploadHeap->getResource(), 0, 0, 1, &subresource);
 
-			context->pushGraphicsCommand(makeLambdaCommand([dst = texture->getResource(),
-			                                                src = uploadHeap->getResource(),
-			                                                layouts](GraphicsCommandExecuter& executer)
-			{
-				recordUploadCopies(executer.getCommandList()->get(), dst, src, 0, layouts);
-			}));
+			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
+				                                                         .uploadHeap = uploadHeap.get() },
+				                                             .firstSubresource = 0,
+				                                             .layouts = layouts };
+
+			context->updateResource(updateDesc);
 
 			deferredRelease(std::move(uploadHeap));
 		}
@@ -405,12 +383,12 @@ namespace Gear::Core
 			const std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts =
 				writeUploadHeap(texture->getResource(), uploadHeap->getResource(), 0, 0, 1, &subresourceData);
 
-			context->pushGraphicsCommand(makeLambdaCommand([dst = texture->getResource(),
-			                                                src = uploadHeap->getResource(),
-			                                                layouts](GraphicsCommandExecuter& executer)
-			{
-				recordUploadCopies(executer.getCommandList()->get(), dst, src, 0, layouts);
-			}));
+			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
+				                                                         .uploadHeap = uploadHeap.get() },
+				                                             .firstSubresource = 0,
+				                                             .layouts = layouts };
+
+			context->updateResource(updateDesc);
 
 			deferredRelease(std::move(uploadHeap));
 		}
@@ -446,12 +424,12 @@ namespace Gear::Core
 			const std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts =
 				writeUploadHeap(texture->getResource(), uploadHeap->getResource(), 0, 0, 1, &subresourceData);
 
-			context->pushGraphicsCommand(makeLambdaCommand([dst = texture->getResource(),
-			                                                src = uploadHeap->getResource(),
-			                                                layouts](GraphicsCommandExecuter& executer)
-			{
-				recordUploadCopies(executer.getCommandList()->get(), dst, src, 0, layouts);
-			}));
+			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
+				                                                         .uploadHeap = uploadHeap.get() },
+				                                             .firstSubresource = 0,
+				                                             .layouts = layouts };
+
+			context->updateResource(updateDesc);
 
 			deferredRelease(std::move(uploadHeap));
 		}

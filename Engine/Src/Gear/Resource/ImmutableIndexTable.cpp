@@ -16,7 +16,7 @@ namespace Gear::Resource
 		return cbuffer->getGPUAddress();
 	}
 
-	UpdateStruct ImmutableIndexTable::getUpdateStruct() const
+	BufferUpdateDesc ImmutableIndexTable::getUpdateDesc() const
 	{
 		THROWLOG(LOGERROR() << "不可变类型的索引表永远不会更新缓冲区！");
 	}

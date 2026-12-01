@@ -174,7 +174,7 @@ namespace Gear::Resource
 	}
 
 	// TODO 待办 #1：拷贝构造没有重建 uploadHeaps，也没有自己的描述符句柄
-	// 拷贝出来的对象调用 getUpdateStruct 会解引用空指针，句柄槽位也归源对象所有
+	// 拷贝出来的对象调用 getUpdateDesc 会解引用空指针，句柄槽位也归源对象所有
 #pragma message("TODO: BufferView 的拷贝构造尚未完成（uploadHeaps 为 nullptr / 描述符句柄与源对象共享）")
 	BufferView::BufferView(const BufferView& bv) :
 		ResourceBase(bv),
@@ -260,7 +260,7 @@ namespace Gear::Resource
 		return buffer.get();
 	}
 
-	UpdateSubStruct BufferView::getUpdateSubStruct() const
+	BufferUpdateSource BufferView::getBufferUpdateSource() const
 	{
 		if (!uploadHeaps)
 		{
@@ -272,7 +272,7 @@ namespace Gear::Resource
 			THROWLOG(LOGERROR() << "上传堆未初始化，是否尝试更新 CPU 不可写的 BufferView？");
 		}
 
-		const UpdateSubStruct updateStruct = { .buffer = buffer.get(),
+		const BufferUpdateSource updateStruct = { .buffer = buffer.get(),
 			                                   .uploadHeap =
 			                                       uploadHeaps[Graphics::getFrameBufferIndex()].get() };
 
@@ -289,8 +289,8 @@ namespace Gear::Resource
 		return getIndexBuffer();
 	}
 
-	BufferView::operator UpdateSubStruct() const
+	BufferView::operator BufferUpdateSource() const
 	{
-		return getUpdateSubStruct();
+		return getBufferUpdateSource();
 	}
 }

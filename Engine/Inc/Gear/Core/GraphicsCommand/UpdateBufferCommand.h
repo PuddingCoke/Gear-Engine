@@ -3,23 +3,19 @@
 
 #include "GraphicsCommand.h"
 
-#include <Gear/Resource/BufferView.h>
-
-#include <Gear/Resource/DefaultCBuffer.h>
-
 namespace Gear::Core
 {
 	class UpdateBufferCommand : public GraphicsCommand, public CommandPool<UpdateBufferCommand>
 	{
 	public:
 
-		void set(const Resource::UpdateStruct& updateStructParam);
+		void set(const Resource::BufferUpdateDesc& updateDescParam);
 
 		void execute(GraphicsCommandExecuter& executer) override;
 
 	private:
 
-		Resource::UpdateStruct updateStruct;
+		Resource::BufferUpdateDesc updateDesc;
 	};
 }
 

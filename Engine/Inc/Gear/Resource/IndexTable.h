@@ -40,7 +40,7 @@ namespace Gear::Resource
 		virtual D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const = 0;
 
 		//只有 needUpdate 为真且 updateIndices 被调用后才能调用，仅默认类型的索引表有效
-		virtual UpdateStruct getUpdateStruct() const = 0;
+		virtual BufferUpdateDesc getUpdateDesc() const = 0;
 
 		//刷新索引，并重置 needUpdate
 		virtual void updateIndices() = 0;

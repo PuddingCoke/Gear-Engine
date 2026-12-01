@@ -30,7 +30,10 @@ namespace Gear::Core
 		GraphicsCommandExecuter();
 
 		//将上传堆中的数据拷贝到缓冲
-		void updateBuffer(const Resource::UpdateStruct& updateStruct) const;
+		void updateResource(const Resource::BufferUpdateDesc& updateDesc) const;
+
+		//将上传堆中的数据拷贝到纹理
+		void updateResource(const Resource::TextureUpdateDesc& updateDesc) const;
 
 		void setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState);
 

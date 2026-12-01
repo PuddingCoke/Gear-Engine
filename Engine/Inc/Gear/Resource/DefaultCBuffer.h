@@ -23,9 +23,9 @@ namespace Gear::Resource
 
 		~DefaultCBuffer();
 
-		UpdateSubStruct getUpdateSubStruct() const;
+		BufferUpdateSource getBufferUpdateSource() const;
 
-		operator UpdateSubStruct() const;
+		operator BufferUpdateSource() const;
 
 	private:
 

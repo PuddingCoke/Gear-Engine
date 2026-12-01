@@ -16,17 +16,17 @@ namespace Gear::Resource
 		return cbuffer->getGPUAddress();
 	}
 
-	UpdateStruct DefaultIndexTable::getUpdateStruct() const
+	BufferUpdateDesc DefaultIndexTable::getUpdateDesc() const
 	{
-		const UpdateSubStruct updateSubStruct = cbuffer->getUpdateSubStruct();
+		const BufferUpdateSource updateSubStruct = cbuffer->getBufferUpdateSource();
 
 		updateSubStruct.uploadHeap->update(0, shadowIndices, byteSize);
 
-		const UpdateStruct updateStruct = {
-			.subStruct = updateSubStruct, .dstOffset = 0, .srcOffset = 0, .numBytes = byteSize
+		const BufferUpdateDesc updateDesc = {
+			.source = updateSubStruct, .dstOffset = 0, .srcOffset = 0, .numBytes = byteSize
 		};
 
-		return updateStruct;
+		return updateDesc;
 	}
 
 	void DefaultIndexTable::updateIndices()

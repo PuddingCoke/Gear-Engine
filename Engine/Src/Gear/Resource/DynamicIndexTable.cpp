@@ -1,4 +1,4 @@
-﻿#include <Gear/Resource/DynamicIndexTable.h>
+#include <Gear/Resource/DynamicIndexTable.h>
 
 namespace Gear::Resource
 {
@@ -17,7 +17,7 @@ namespace Gear::Resource
 		return cbuffer->getGPUAddress();
 	}
 
-	UpdateStruct DynamicIndexTable::getUpdateStruct() const
+	BufferUpdateDesc DynamicIndexTable::getUpdateDesc() const
 	{
 		THROWLOG(LOGERROR() << "动态类型的索引表不需要更新缓冲区！");
 	}

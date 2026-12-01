@@ -36,7 +36,7 @@ namespace Gear::Resource
 		}
 	}
 
-	UpdateSubStruct DefaultCBuffer::getUpdateSubStruct() const
+	BufferUpdateSource DefaultCBuffer::getBufferUpdateSource() const
 	{
 		if (!uploadHeaps)
 		{
@@ -48,15 +48,15 @@ namespace Gear::Resource
 			THROWLOG(LOGERROR() << "上传堆未初始化");
 		}
 
-		const UpdateSubStruct updateStruct = { .buffer = buffer.get(),
+		const BufferUpdateSource updateStruct = { .buffer = buffer.get(),
 			                                   .uploadHeap =
 			                                       uploadHeaps[Graphics::getFrameBufferIndex()].get() };
 
 		return updateStruct;
 	}
 
-	DefaultCBuffer::operator UpdateSubStruct() const
+	DefaultCBuffer::operator BufferUpdateSource() const
 	{
-		return getUpdateSubStruct();
+		return getBufferUpdateSource();
 	}
 }

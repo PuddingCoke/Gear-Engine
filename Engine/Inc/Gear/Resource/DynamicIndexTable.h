@@ -34,7 +34,7 @@ namespace Gear::Resource
 
 		D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const override;
 
-		UpdateStruct getUpdateStruct() const override;
+		BufferUpdateDesc getUpdateDesc() const override;
 
 		void updateIndices() override;
 

@@ -5,6 +5,8 @@
 
 #include <directx/d3dx12.h>
 
+#include <vector>
+
 namespace Gear::Core::D3D12Resource
 {
 	class Buffer;
@@ -16,22 +18,38 @@ namespace Gear::Core::D3D12Resource
 
 namespace Gear::Resource
 {
-	struct UpdateSubStruct
+	struct BufferUpdateSource
 	{
 		Core::D3D12Resource::Buffer* buffer;
 		
 		Core::D3D12Resource::UploadHeap* uploadHeap;
 	};
 
-	struct UpdateStruct
+	struct BufferUpdateDesc
 	{
-		UpdateSubStruct subStruct;
+		BufferUpdateSource source;
 
 		uint64_t dstOffset;
 
 		uint64_t srcOffset;
 
 		uint64_t numBytes;
+	};
+
+	struct TextureUpdateSource
+	{
+		Core::D3D12Resource::Texture* texture;
+		
+		Core::D3D12Resource::UploadHeap* uploadHeap;
+	};
+
+	struct TextureUpdateDesc
+	{
+		TextureUpdateSource source;
+
+		uint32_t firstSubresource;
+
+		std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts;
 	};
 
 	struct ShaderResourceDesc

@@ -3,14 +3,14 @@
 namespace Gear::Core
 {
 
-	void UpdateBufferCommand::set(const Resource::UpdateStruct& updateStructParam)
+	void UpdateBufferCommand::set(const Resource::BufferUpdateDesc& updateDescParam)
 	{
-		updateStruct = updateStructParam;
+		updateDesc = updateDescParam;
 	}
 
 	void UpdateBufferCommand::execute(GraphicsCommandExecuter& executer)
 	{
-		executer.updateBuffer(updateStruct);
+		executer.updateResource(updateDesc);
 	}
 
 }

@@ -30,6 +30,8 @@
 
 #include <Gear/Core/GraphicsCommand/UpdateBufferCommand.h>
 
+#include <Gear/Core/GraphicsCommand/UpdateTextureCommand.h>
+
 namespace Gear::Core
 {
 
@@ -41,22 +43,33 @@ namespace Gear::Core
 	{
 	}
 
-	void GraphicsContext::updateBuffer(const Resource::UpdateSubStruct& updateSubStruct,
+	void GraphicsContext::updateBuffer(const Resource::BufferUpdateSource& updateSource,
 	                                   const void* const data,
 	                                   const uint32_t size)
 	{
-		updateSubStruct.uploadHeap->update(0, data, size);
+		updateSource.uploadHeap->update(0, data, size);
 
-		const Resource::UpdateStruct updateStruct = {
-			.subStruct = { .buffer = updateSubStruct.buffer, .uploadHeap = updateSubStruct.uploadHeap },
-			.dstOffset = 0,
-			.srcOffset = 0,
-			.numBytes = size
+		const Resource::BufferUpdateDesc updateDesc = {
+			.source = updateSource, .dstOffset = 0, .srcOffset = 0, .numBytes = size
 		};
 
+		updateResource(updateDesc);
+	}
+
+	void GraphicsContext::updateResource(const Resource::BufferUpdateDesc& updateDesc)
+	{
 		auto* const command = UpdateBufferCommand::acquire();
 
-		command->set(updateStruct);
+		command->set(updateDesc);
+
+		pushGraphicsCommand(command);
+	}
+
+	void GraphicsContext::updateResource(const Resource::TextureUpdateDesc& updateDesc)
+	{
+		auto* const command = UpdateTextureCommand::acquire();
+
+		command->set(updateDesc);
 
 		pushGraphicsCommand(command);
 	}

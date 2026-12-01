@@ -285,4 +285,14 @@ namespace Gear::Core::D3D12Core
 
 		commandList->CopyTextureRegion(&dstLocation, 0, 0, 0, &srcLocation, nullptr);
 	}
+
+	void GraphicsCommandList::copyTextureRegion(const D3D12_TEXTURE_COPY_LOCATION* pDst,
+	                                            const uint32_t dstX,
+	                                            const uint32_t dstY,
+	                                            const uint32_t dstZ,
+	                                            const D3D12_TEXTURE_COPY_LOCATION* pSrc,
+	                                            const D3D12_BOX* pSrcBox)
+	{
+		commandList->CopyTextureRegion(pDst, dstX, dstY, dstZ, pSrc, pSrcBox);
+	}
 }

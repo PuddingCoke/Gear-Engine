@@ -57,9 +57,13 @@ namespace Gear::Core
 		~GraphicsContext();
 
 		//更新缓冲
-		void updateBuffer(const Resource::UpdateSubStruct& updateSubStruct,
+		void updateBuffer(const Resource::BufferUpdateSource& updateSource,
 		                  const void* const data,
 		                  const uint32_t size);
+
+		void updateResource(const Resource::BufferUpdateDesc& updateDesc);
+
+		void updateResource(const Resource::TextureUpdateDesc& updateDesc);
 
 		//以下的方法用于设置每个着色器独享的根常量
 

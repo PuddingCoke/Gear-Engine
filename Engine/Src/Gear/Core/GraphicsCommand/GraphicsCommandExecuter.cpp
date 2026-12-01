@@ -90,17 +90,37 @@ namespace Gear::Core
 		resetTrackedStates();
 	}
 
-	void GraphicsCommandExecuter::updateBuffer(const Resource::UpdateStruct& updateStruct) const
+	void GraphicsCommandExecuter::updateResource(const Resource::BufferUpdateDesc& updateDesc) const
 	{
-		commandList->trackAndSetResourceState(updateStruct.subStruct.buffer, D3D12_RESOURCE_STATE_COPY_DEST);
+		commandList->trackAndSetResourceState(updateDesc.source.buffer, D3D12_RESOURCE_STATE_COPY_DEST);
 
 		commandList->flushResourceBarriers();
 
-		commandList->copyBufferRegion(updateStruct.subStruct.buffer,
-		                              updateStruct.dstOffset,
-		                              updateStruct.subStruct.uploadHeap,
-		                              updateStruct.srcOffset,
-		                              updateStruct.numBytes);
+		commandList->copyBufferRegion(updateDesc.source.buffer,
+		                              updateDesc.dstOffset,
+		                              updateDesc.source.uploadHeap,
+		                              updateDesc.srcOffset,
+		                              updateDesc.numBytes);
+	}
+
+	void GraphicsCommandExecuter::updateResource(const Resource::TextureUpdateDesc& updateDesc) const
+	{
+		commandList->trackAndSetResourceState(updateDesc.source.texture,
+		                                      D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS,
+		                                      D3D12_RESOURCE_STATE_COPY_DEST);
+
+		commandList->flushResourceBarriers();
+
+		for (uint32_t i = 0; i < static_cast<uint32_t>(updateDesc.layouts.size()); i++)
+		{
+			const CD3DX12_TEXTURE_COPY_LOCATION dst(updateDesc.source.texture->getResource(),
+			                                        i + updateDesc.firstSubresource);
+
+			const CD3DX12_TEXTURE_COPY_LOCATION src(updateDesc.source.uploadHeap->getResource(),
+			                                        updateDesc.layouts[i]);
+
+			commandList->copyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+		}
 	}
 
 	void GraphicsCommandExecuter::setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState)
@@ -967,17 +987,17 @@ namespace Gear::Core
 		{
 			for (Resource::IndexTable* const table : indexTableUpdateList)
 			{
-				const Resource::UpdateStruct updateStruct = table->getUpdateStruct();
+				const Resource::BufferUpdateDesc updateStruct = table->getUpdateDesc();
 
 				//统一录制更新指令
-				commandList->copyBufferRegion(updateStruct.subStruct.buffer,
+				commandList->copyBufferRegion(updateStruct.source.buffer,
 				                              updateStruct.dstOffset,
-				                              updateStruct.subStruct.uploadHeap,
+				                              updateStruct.source.uploadHeap,
 				                              updateStruct.srcOffset,
 				                              updateStruct.numBytes);
 
 				//记录转变状态，稍后统一插入资源屏障
-				commandList->trackAndSetResourceState(updateStruct.subStruct.buffer,
+				commandList->trackAndSetResourceState(updateStruct.source.buffer,
 				                                      D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 			}
 

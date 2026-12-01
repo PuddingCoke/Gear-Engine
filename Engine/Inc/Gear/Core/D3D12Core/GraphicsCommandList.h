@@ -141,6 +141,14 @@ namespace Gear::Core::D3D12Core
 		                       D3D12Resource::Texture* const srcTexture,
 		                       const uint32_t srcSubresource);
 
+		//注意：pDst使用的资源应处于COPY_DEST状态，pSrc使用的资源应处于COPY_SOURCE状态
+		void copyTextureRegion(const D3D12_TEXTURE_COPY_LOCATION* pDst,
+		                       const uint32_t dstX,
+		                       const uint32_t dstY,
+		                       const uint32_t dstZ,
+		                       const D3D12_TEXTURE_COPY_LOCATION* pSrc,
+		                       const D3D12_BOX* pSrcBox);
+
 	private:
 
 		//{ resource, sampler }
