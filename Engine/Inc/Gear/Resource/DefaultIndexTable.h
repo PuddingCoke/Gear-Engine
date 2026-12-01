@@ -12,12 +12,12 @@ namespace Gear::Resource
 	CREATESAFETYPE(DefaultIndexTable);
 
 	//由用户指定是否需要更新，影子数据保存着索引表的权威内容
-	class DefaultIndexTable : public IndexTable
+	class DefaultIndexTable : public IndexTable, public IIndexTableUpdater
 	{
 	public:
 
 		template<size_t N>
-		DefaultIndexTable(DefaultCBufferPtr cbufferPtr, const ShaderResourceDesc(&descs)[N]);
+		DefaultIndexTable(DefaultCBufferPtr cbufferPtr, const ShaderResourceDesc (&descs)[N]);
 
 		DefaultIndexTable(const DefaultIndexTable&) = delete;
 
@@ -25,21 +25,25 @@ namespace Gear::Resource
 
 		~DefaultIndexTable();
 
+		bool getNeedUpdate() const override;
+
+		IndexTableDesc getIndexTableDesc() override;
+
+		BufferUpdateDesc consumeUpdate() override;
+
 		//更新资源描述，是否需要刷新缓冲区由 needUpdate 决定
 		template<size_t N>
-		void updateShaderResourceDescs(const ShaderResourceDesc(&descs)[N]);
+		void updateShaderResourceDescs(const ShaderResourceDesc (&descs)[N]);
 
 		Core::D3D12Resource::Buffer* getBuffer() const override;
 
 		D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const override;
 
-		BufferUpdateDesc getUpdateDesc() const override;
-
-		void updateIndices() override;
-
 	private:
 
 		DefaultCBufferPtr cbuffer;
+
+		bool needUpdate = false;
 
 		//索引表的影子数据，同时也是判断索引是否真的变了的依据
 		uint32_t shadowIndices[maxIndexNum];
@@ -47,7 +51,7 @@ namespace Gear::Resource
 
 	template<size_t N>
 	inline DefaultIndexTable::DefaultIndexTable(DefaultCBufferPtr cbufferPtr,
-	                                            const ShaderResourceDesc(&descs)[N]) :
+	                                            const ShaderResourceDesc (&descs)[N]) :
 		cbuffer(std::move(cbufferPtr))
 	{
 		if (!cbuffer)
@@ -74,15 +78,13 @@ namespace Gear::Resource
 		}
 
 		//缓冲区的内容此时是未定义的，因此第一次使用前必须上传一次
-		setNeedUpdate(true);
+		needUpdate = true;
 	}
 
 	template<size_t N>
-	inline void DefaultIndexTable::updateShaderResourceDescs(const ShaderResourceDesc(&descs)[N])
+	inline void DefaultIndexTable::updateShaderResourceDescs(const ShaderResourceDesc (&descs)[N])
 	{
 		initializeShaderResourceDescs(descs);
-
-		bool indicesChanged = false;
 
 		for (uint32_t i = 0; i < N; i++)
 		{
@@ -90,14 +92,8 @@ namespace Gear::Resource
 			{
 				shadowIndices[i] = descs[i].resourceIndex;
 
-				indicesChanged = true;
+				needUpdate = true;
 			}
-		}
-
-		//已经标记需要更新时不撤销，因为上次更新的内容可能还没上传到GPU
-		if (indicesChanged)
-		{
-			setNeedUpdate(true);
 		}
 	}
 }

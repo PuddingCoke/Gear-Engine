@@ -7,6 +7,8 @@
 
 #include <vector>
 
+#include <cstdint>
+
 namespace Gear::Core::D3D12Resource
 {
 	class Buffer;
@@ -18,16 +20,16 @@ namespace Gear::Core::D3D12Resource
 
 namespace Gear::Resource
 {
-	struct BufferUpdateSource
+	struct BufferUpdateResources
 	{
 		Core::D3D12Resource::Buffer* buffer;
-		
+
 		Core::D3D12Resource::UploadHeap* uploadHeap;
 	};
 
 	struct BufferUpdateDesc
 	{
-		BufferUpdateSource source;
+		BufferUpdateResources resources;
 
 		uint64_t dstOffset;
 
@@ -36,16 +38,16 @@ namespace Gear::Resource
 		uint64_t numBytes;
 	};
 
-	struct TextureUpdateSource
+	struct TextureUpdateResources
 	{
 		Core::D3D12Resource::Texture* texture;
-		
+
 		Core::D3D12Resource::UploadHeap* uploadHeap;
 	};
 
 	struct TextureUpdateDesc
 	{
-		TextureUpdateSource source;
+		TextureUpdateResources resources;
 
 		uint32_t firstSubresource;
 
@@ -178,6 +180,47 @@ namespace Gear::Resource
 		} transitionDesc;
 
 		D3D12_GPU_VIRTUAL_ADDRESS gpuAddress;
+	};
+
+	class IIndexTableUpdater
+	{
+	public:
+
+		virtual ~IIndexTableUpdater() = default;
+
+		virtual bool getNeedUpdate() const = 0;
+
+		virtual BufferUpdateDesc consumeUpdate() = 0;
+	};
+
+	struct IndexTableBindingState
+	{
+		enum class Binding
+		{
+			NONE,
+			PIXEL,
+			NONPIXEL,
+			ALL,
+		};
+
+		Binding binding = Binding::NONE;
+
+		bool inBindingList = false;
+
+		bool inCheckedList = false;
+	};
+
+	struct IndexTableDesc
+	{
+		ConstantBufferDesc constantBufferDesc;
+
+		const ShaderResourceDesc::TransitionDesc* transitionDescs;
+
+		const size_t* numTransitionDescs;
+
+		IndexTableBindingState* bindingState;
+
+		IIndexTableUpdater* updater;
 	};
 }
 

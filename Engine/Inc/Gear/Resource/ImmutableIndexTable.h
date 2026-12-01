@@ -30,10 +30,6 @@ namespace Gear::Resource
 
 		D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const override;
 
-		BufferUpdateDesc getUpdateDesc() const override;
-
-		void updateIndices() override;
-
 	private:
 
 		ImmutableCBufferPtr cbuffer;

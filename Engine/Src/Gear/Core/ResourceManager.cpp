@@ -162,8 +162,8 @@ namespace Gear::Core
 
 		uploadHeap->update(0ull, data, dataSize);
 
-		const Resource::BufferUpdateDesc updateDesc = { .source = { .buffer = buffer.get(),
-			                                                        .uploadHeap = uploadHeap.get() },
+		const Resource::BufferUpdateDesc updateDesc = { .resources = { .buffer = buffer.get(),
+			                                                           .uploadHeap = uploadHeap.get() },
 			                                            .dstOffset = 0ull,
 			                                            .srcOffset = 0ull,
 			                                            .numBytes = dataSize };
@@ -229,8 +229,8 @@ namespace Gear::Core
 			const std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts =
 				writeUploadHeap(texture->getResource(), uploadHeap->getResource(), 0, 0, 1, &subresource);
 
-			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
-				                                                         .uploadHeap = uploadHeap.get() },
+			const Resource::TextureUpdateDesc updateDesc = { .resources = { .texture = texture.get(),
+				                                                            .uploadHeap = uploadHeap.get() },
 				                                             .firstSubresource = 0,
 				                                             .layouts = layouts };
 
@@ -275,8 +275,8 @@ namespace Gear::Core
 			                    numSubresources,
 			                    subresources.data());
 
-			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
-				                                                         .uploadHeap = uploadHeap.get() },
+			const Resource::TextureUpdateDesc updateDesc = { .resources = { .texture = texture.get(),
+				                                                            .uploadHeap = uploadHeap.get() },
 				                                             .firstSubresource = 0,
 				                                             .layouts = layouts };
 
@@ -325,8 +325,8 @@ namespace Gear::Core
 			const std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts =
 				writeUploadHeap(texture->getResource(), uploadHeap->getResource(), 0, 0, 1, &subresource);
 
-			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
-				                                                         .uploadHeap = uploadHeap.get() },
+			const Resource::TextureUpdateDesc updateDesc = { .resources = { .texture = texture.get(),
+				                                                            .uploadHeap = uploadHeap.get() },
 				                                             .firstSubresource = 0,
 				                                             .layouts = layouts };
 
@@ -383,8 +383,8 @@ namespace Gear::Core
 			const std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts =
 				writeUploadHeap(texture->getResource(), uploadHeap->getResource(), 0, 0, 1, &subresourceData);
 
-			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
-				                                                         .uploadHeap = uploadHeap.get() },
+			const Resource::TextureUpdateDesc updateDesc = { .resources = { .texture = texture.get(),
+				                                                            .uploadHeap = uploadHeap.get() },
 				                                             .firstSubresource = 0,
 				                                             .layouts = layouts };
 
@@ -424,8 +424,8 @@ namespace Gear::Core
 			const std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts =
 				writeUploadHeap(texture->getResource(), uploadHeap->getResource(), 0, 0, 1, &subresourceData);
 
-			const Resource::TextureUpdateDesc updateDesc = { .source = { .texture = texture.get(),
-				                                                         .uploadHeap = uploadHeap.get() },
+			const Resource::TextureUpdateDesc updateDesc = { .resources = { .texture = texture.get(),
+				                                                            .uploadHeap = uploadHeap.get() },
 				                                             .firstSubresource = 0,
 				                                             .layouts = layouts };
 

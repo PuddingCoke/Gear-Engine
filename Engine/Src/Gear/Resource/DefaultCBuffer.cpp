@@ -17,8 +17,7 @@ namespace Gear::Resource
 	}
 
 #pragma message("TODO: DefaultCBuffer 的拷贝构造尚未完成（uploadHeaps 为 nullptr）")
-	DefaultCBuffer::DefaultCBuffer(const DefaultCBuffer& scb) :
-		ImmutableCBuffer(scb), uploadHeaps(nullptr)
+	DefaultCBuffer::DefaultCBuffer(const DefaultCBuffer& scb) : ImmutableCBuffer(scb), uploadHeaps(nullptr)
 	{
 	}
 
@@ -36,7 +35,7 @@ namespace Gear::Resource
 		}
 	}
 
-	BufferUpdateSource DefaultCBuffer::getBufferUpdateSource() const
+	BufferUpdateResources DefaultCBuffer::getBufferUpdateResources() const
 	{
 		if (!uploadHeaps)
 		{
@@ -48,15 +47,15 @@ namespace Gear::Resource
 			THROWLOG(LOGERROR() << "上传堆未初始化");
 		}
 
-		const BufferUpdateSource updateStruct = { .buffer = buffer.get(),
-			                                   .uploadHeap =
-			                                       uploadHeaps[Graphics::getFrameBufferIndex()].get() };
+		const BufferUpdateResources updateResources = {
+			.buffer = buffer.get(), .uploadHeap = uploadHeaps[Graphics::getFrameBufferIndex()].get()
+		};
 
-		return updateStruct;
+		return updateResources;
 	}
 
-	DefaultCBuffer::operator BufferUpdateSource() const
+	DefaultCBuffer::operator BufferUpdateResources() const
 	{
-		return getBufferUpdateSource();
+		return getBufferUpdateResources();
 	}
 }

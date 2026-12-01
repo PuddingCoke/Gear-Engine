@@ -260,7 +260,7 @@ namespace Gear::Resource
 		return buffer.get();
 	}
 
-	BufferUpdateSource BufferView::getBufferUpdateSource() const
+	BufferUpdateResources BufferView::getBufferUpdateResources() const
 	{
 		if (!uploadHeaps)
 		{
@@ -272,11 +272,11 @@ namespace Gear::Resource
 			THROWLOG(LOGERROR() << "上传堆未初始化，是否尝试更新 CPU 不可写的 BufferView？");
 		}
 
-		const BufferUpdateSource updateStruct = { .buffer = buffer.get(),
-			                                   .uploadHeap =
-			                                       uploadHeaps[Graphics::getFrameBufferIndex()].get() };
+		const BufferUpdateResources updateResources = {
+			.buffer = buffer.get(), .uploadHeap = uploadHeaps[Graphics::getFrameBufferIndex()].get()
+		};
 
-		return updateStruct;
+		return updateResources;
 	}
 
 	BufferView::operator VertexBufferDesc() const
@@ -289,8 +289,8 @@ namespace Gear::Resource
 		return getIndexBuffer();
 	}
 
-	BufferView::operator BufferUpdateSource() const
+	BufferView::operator BufferUpdateResources() const
 	{
-		return getBufferUpdateSource();
+		return getBufferUpdateResources();
 	}
 }

@@ -32,69 +32,31 @@ namespace Gear::Resource
 
 		virtual ~IndexTable();
 
-		bool getNeedUpdate() const;
-
 		//动态类型的索引表没有独立的常量缓冲
 		virtual Core::D3D12Resource::Buffer* getBuffer() const = 0;
 
 		virtual D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const = 0;
 
-		//只有 needUpdate 为真且 updateIndices 被调用后才能调用，仅默认类型的索引表有效
-		virtual BufferUpdateDesc getUpdateDesc() const = 0;
+		virtual IndexTableDesc getIndexTableDesc();
 
-		//刷新索引，并重置 needUpdate
-		virtual void updateIndices() = 0;
+		operator IndexTableDesc();
 
 		const ShaderResourceDesc::TransitionDesc* getTransitionDescsData() const;
 
 		uint64_t getNumTransitionDescs() const;
 
-		bool getInCheckedList() const;
-
-		void pushToCheckedList();
-
-		void popFromCheckedList();
-
-		bool getInBindingList() const;
-
-		void pushToBindingList();
-
-		void popFromBindingList();
-
-		enum class BindingState
-		{
-			NONE,
-			PIXEL,
-			NONPIXEL,
-			ALL,
-		};
-
-		BindingState getBindingState() const;
-
-		void setBindingState(const BindingState bindingStateParam);
-
 	protected:
 
 		IndexTable();
-
-		void setNeedUpdate(const bool needUpdateParam);
 
 		//记录资源描述，用于资源状态转变
 		template<size_t N>
 		void initializeShaderResourceDescs(const ShaderResourceDesc (&descs)[N]);
 
-	private:
+		IndexTableBindingState bindingState;
 
-		Utils::StaticVector<ShaderResourceDesc::TransitionDesc, maxIndexNum> transitionDescs{
-			TOSTRING(transitionDescs) };
-
-		bool needUpdate;
-
-		bool inCheckedList;
-
-		bool inBindingList;
-
-		BindingState bindingState;
+		Utils::StaticVector<ShaderResourceDesc::TransitionDesc, maxIndexNum> transitionDescs{ TOSTRING(
+			transitionDescs) };
 	};
 
 	template<size_t N>

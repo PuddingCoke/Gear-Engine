@@ -45,13 +45,13 @@ namespace Gear::Resource
 
 		D3D12Resource::Buffer* getBuffer() const;
 
-		BufferUpdateSource getBufferUpdateSource() const;
+		BufferUpdateResources getBufferUpdateResources() const;
 
 		operator VertexBufferDesc() const;
 
 		operator IndexBufferDesc() const;
 
-		operator BufferUpdateSource() const;
+		operator BufferUpdateResources() const;
 
 	private:
 

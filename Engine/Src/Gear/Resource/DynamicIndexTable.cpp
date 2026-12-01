@@ -16,14 +16,4 @@ namespace Gear::Resource
 	{
 		return cbuffer->getGPUAddress();
 	}
-
-	BufferUpdateDesc DynamicIndexTable::getUpdateDesc() const
-	{
-		THROWLOG(LOGERROR() << "动态类型的索引表不需要更新缓冲区！");
-	}
-
-	void DynamicIndexTable::updateIndices()
-	{
-		//影子数据已在更新资源描述时写好，DynamicCBufferManager每帧会把已占用的子区域拷贝到GPU
-	}
 }

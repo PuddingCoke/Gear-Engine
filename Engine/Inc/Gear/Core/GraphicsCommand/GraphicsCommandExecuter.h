@@ -9,7 +9,7 @@
 
 #include <Gear/Core/D3D12Core/ComputeState.h>
 
-#include <Gear/Resource/IndexTable.h>
+#include <Gear/Resource/PipelineResourceDesc.h>
 
 #include <Gear/Utils/StaticVector.h>
 
@@ -97,7 +97,7 @@ namespace Gear::Core
 		void setConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
 		template<D3D12Core::ShaderType ShaderType>
-		void setConstantBuffer(Resource::IndexTable& indexTable);
+		void setConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
 		void setPixelShaderResources(const uint64_t pixelShaderResourceDescPtrOffset,
 		                             const uint32_t numPixelShaderResourceDesc);
@@ -284,8 +284,6 @@ namespace Gear::Core
 		                         const uint32_t numWrite,
 		                         const uint32_t offset) const;
 
-		void prepareIndexTables();
-
 		D3D12_VIEWPORT vp;
 
 		D3D12_RECT rt;
@@ -352,14 +350,8 @@ namespace Gear::Core
 		//按 SetVertexBuffers 调用顺序缓存一帧需要设置的顶点缓冲
 		std::vector<Resource::VertexBufferDesc::TransitionDesc> vertexBufferDescs;
 
-		//存储检查过的是否需要更新的索引表来防止多次检查
-		std::vector<Resource::IndexTable*> indexTableCheckedList;
-
 		//存储每 draw / dispatch call 需要绑定的索引表
-		std::vector<Resource::IndexTable*> indexTableBindingList;
-
-		//存储需要更新的索引表
-		std::vector<Resource::IndexTable*> indexTableUpdateList;
+		std::vector<Resource::IndexTableDesc> indexTableBindingList;
 	};
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -468,30 +460,30 @@ namespace Gear::Core
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
-	void GraphicsCommandExecuter::setConstantBuffer(Resource::IndexTable& indexTable)
+	void GraphicsCommandExecuter::setConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
-		const Resource::IndexTable::BindingState bindingState = indexTable.getBindingState();
+		const Resource::IndexTableBindingState::Binding bindingState = indexTable.bindingState->binding;
 
 		//转换 IndexTable 索引的资源的资源状态
-		if (bindingState != Resource::IndexTable::BindingState::ALL)
+		if (bindingState != Resource::IndexTableBindingState::Binding::ALL)
 		{
 			if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
 			{
-				if (bindingState != Resource::IndexTable::BindingState::PIXEL)
+				if (bindingState != Resource::IndexTableBindingState::Binding::PIXEL)
 				{
-					if (bindingState == Resource::IndexTable::BindingState::NONE)
+					if (bindingState == Resource::IndexTableBindingState::Binding::NONE)
 					{
-						indexTable.setBindingState(Resource::IndexTable::BindingState::PIXEL);
+						indexTable.bindingState->binding = Resource::IndexTableBindingState::Binding::PIXEL;
 					}
-					else if (bindingState == Resource::IndexTable::BindingState::NONPIXEL)
+					else if (bindingState == Resource::IndexTableBindingState::Binding::NONPIXEL)
 					{
-						indexTable.setBindingState(Resource::IndexTable::BindingState::ALL);
+						indexTable.bindingState->binding = Resource::IndexTableBindingState::Binding::ALL;
 					}
 
 					const Resource::ShaderResourceDesc::TransitionDesc* const transitionDescs =
-						indexTable.getTransitionDescsData();
+						indexTable.transitionDescs;
 
-					const uint64_t numTransitionDescs = indexTable.getNumTransitionDescs();
+					const uint64_t numTransitionDescs = *indexTable.numTransitionDescs;
 
 					for (uint64_t i = 0; i < numTransitionDescs; i++)
 					{
@@ -501,21 +493,22 @@ namespace Gear::Core
 			}
 			else
 			{
-				if (bindingState != Resource::IndexTable::BindingState::NONPIXEL)
+				if (bindingState != Resource::IndexTableBindingState::Binding::NONPIXEL)
 				{
-					if (bindingState == Resource::IndexTable::BindingState::NONE)
+					if (bindingState == Resource::IndexTableBindingState::Binding::NONE)
 					{
-						indexTable.setBindingState(Resource::IndexTable::BindingState::NONPIXEL);
+						indexTable.bindingState->binding =
+							Resource::IndexTableBindingState::Binding::NONPIXEL;
 					}
-					else if (bindingState == Resource::IndexTable::BindingState::PIXEL)
+					else if (bindingState == Resource::IndexTableBindingState::Binding::PIXEL)
 					{
-						indexTable.setBindingState(Resource::IndexTable::BindingState::ALL);
+						indexTable.bindingState->binding = Resource::IndexTableBindingState::Binding::ALL;
 					}
 
 					const Resource::ShaderResourceDesc::TransitionDesc* const transitionDescs =
-						indexTable.getTransitionDescsData();
+						indexTable.transitionDescs;
 
-					const uint64_t numTransitionDescs = indexTable.getNumTransitionDescs();
+					const uint64_t numTransitionDescs = *indexTable.numTransitionDescs;
 
 					for (uint64_t i = 0; i < numTransitionDescs; i++)
 					{
@@ -524,79 +517,15 @@ namespace Gear::Core
 				}
 			}
 
-			if (!indexTable.getInBindingList())
+			if (!indexTable.bindingState->inBindingList)
 			{
-				indexTableBindingList.push_back(&indexTable);
+				indexTable.bindingState->inBindingList = true;
 
-				indexTable.pushToBindingList();
+				indexTableBindingList.push_back(indexTable);
 			}
 		}
 
-		D3D12Resource::Buffer* const buffer = indexTable.getBuffer();
-
-		if (!indexTable.getInCheckedList())
-		{
-			indexTableCheckedList.push_back(&indexTable);
-
-			indexTable.pushToCheckedList();
-
-			if (indexTable.getNeedUpdate())
-			{
-				indexTable.updateIndices();
-
-				if (buffer)
-				{
-					commandList->trackAndSetResourceState(buffer, D3D12_RESOURCE_STATE_COPY_DEST);
-
-					indexTableUpdateList.push_back(&indexTable);
-				}
-			}
-			else
-			{
-				if (buffer)
-				{
-					commandList->trackAndSetResourceState(buffer,
-					                                      D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
-				}
-			}
-		}
-
-		uint32_t rootParameterIndex = 0;
-
-		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getVSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getHSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getDSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getGSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getPSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-		{
-			rootParameterIndex = getComputeRootSignature()->getCSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getASConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getMSConstantBufferParameterIndex();
-		}
-
-		pushRootConstantBufferDesc({ rootParameterIndex, indexTable.getGPUAddress() });
+		setConstantBuffer<ShaderType>(indexTable.constantBufferDesc);
 	}
 
 	template<bool IsGraphicsRootSignature>

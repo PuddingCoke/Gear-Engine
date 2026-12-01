@@ -1,5 +1,7 @@
 #include <Gear/Core/GraphicsCommand/GraphicsCommandExecuter.h>
 
+#include <Gear/Core/GlobalDescriptorHeap.h>
+
 #include <Gear/Core/RenderEngine.h>
 
 #include <Gear/Core/Graphics.h>
@@ -92,20 +94,20 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::updateResource(const Resource::BufferUpdateDesc& updateDesc) const
 	{
-		commandList->trackAndSetResourceState(updateDesc.source.buffer, D3D12_RESOURCE_STATE_COPY_DEST);
+		commandList->trackAndSetResourceState(updateDesc.resources.buffer, D3D12_RESOURCE_STATE_COPY_DEST);
 
 		commandList->flushResourceBarriers();
 
-		commandList->copyBufferRegion(updateDesc.source.buffer,
+		commandList->copyBufferRegion(updateDesc.resources.buffer,
 		                              updateDesc.dstOffset,
-		                              updateDesc.source.uploadHeap,
+		                              updateDesc.resources.uploadHeap,
 		                              updateDesc.srcOffset,
 		                              updateDesc.numBytes);
 	}
 
 	void GraphicsCommandExecuter::updateResource(const Resource::TextureUpdateDesc& updateDesc) const
 	{
-		commandList->trackAndSetResourceState(updateDesc.source.texture,
+		commandList->trackAndSetResourceState(updateDesc.resources.texture,
 		                                      D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS,
 		                                      D3D12_RESOURCE_STATE_COPY_DEST);
 
@@ -113,10 +115,10 @@ namespace Gear::Core
 
 		for (uint32_t i = 0; i < static_cast<uint32_t>(updateDesc.layouts.size()); i++)
 		{
-			const CD3DX12_TEXTURE_COPY_LOCATION dst(updateDesc.source.texture->getResource(),
+			const CD3DX12_TEXTURE_COPY_LOCATION dst(updateDesc.resources.texture->getResource(),
 			                                        i + updateDesc.firstSubresource);
 
-			const CD3DX12_TEXTURE_COPY_LOCATION src(updateDesc.source.uploadHeap->getResource(),
+			const CD3DX12_TEXTURE_COPY_LOCATION src(updateDesc.resources.uploadHeap->getResource(),
 			                                        updateDesc.layouts[i]);
 
 			commandList->copyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
@@ -488,30 +490,14 @@ namespace Gear::Core
 
 		vertexBufferDescs.clear();
 
-		if (indexTableUpdateList.size())
-		{
-			THROWLOG(LOGERROR() << "侦测到索引表更新列表非空！");
-		}
-
 		if (indexTableBindingList.size())
 		{
 			THROWLOG(LOGERROR() << "侦测到索引表绑定列表非空！");
-		}
-
-		if (indexTableCheckedList.size())
-		{
-			THROWLOG(LOGERROR() << "侦测到索引表检查列表非空！");
 		}
 	}
 
 	void GraphicsCommandExecuter::end()
 	{
-		for (Resource::IndexTable* const table : indexTableCheckedList)
-		{
-			table->popFromCheckedList();
-		}
-
-		indexTableCheckedList.clear();
 	}
 
 	void GraphicsCommandExecuter::resetTrackedStates()
@@ -829,11 +815,11 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::flushIndexTableBindingList()
 	{
-		for (Resource::IndexTable* const table : indexTableBindingList)
+		for (const Resource::IndexTableDesc& desc : indexTableBindingList)
 		{
-			table->setBindingState(Resource::IndexTable::BindingState::NONE);
+			(*desc.bindingState).binding = Resource::IndexTableBindingState::Binding::NONE;
 
-			table->popFromBindingList();
+			(*desc.bindingState).inBindingList = false;
 		}
 
 		indexTableBindingList.clear();
@@ -874,8 +860,6 @@ namespace Gear::Core
 
 		commandList->flushResourceBarriers();
 
-		prepareIndexTables();
-
 		flushRootConstantBufferDescs<true>();
 
 		flushRenderTargetClearDescs();
@@ -893,8 +877,6 @@ namespace Gear::Core
 		}
 
 		commandList->flushResourceBarriers();
-
-		prepareIndexTables();
 
 		flushRootConstantBufferDescs<false>();
 
@@ -978,33 +960,6 @@ namespace Gear::Core
 
 			THROWLOG(LOGERROR() << "侦测到常量写入终止位置" << offset + numWrite - 1u << "越界" << shaderName
 			                    << "的常量写入终止位置最高为" << numShaderConstants - 1u);
-		}
-	}
-
-	void GraphicsCommandExecuter::prepareIndexTables()
-	{
-		if (indexTableUpdateList.size())
-		{
-			for (Resource::IndexTable* const table : indexTableUpdateList)
-			{
-				const Resource::BufferUpdateDesc updateStruct = table->getUpdateDesc();
-
-				//统一录制更新指令
-				commandList->copyBufferRegion(updateStruct.source.buffer,
-				                              updateStruct.dstOffset,
-				                              updateStruct.source.uploadHeap,
-				                              updateStruct.srcOffset,
-				                              updateStruct.numBytes);
-
-				//记录转变状态，稍后统一插入资源屏障
-				commandList->trackAndSetResourceState(updateStruct.source.buffer,
-				                                      D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
-			}
-
-			//统一录制更新指令后，插入资源屏障，统一将缓冲区状态设置为 D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
-			commandList->flushResourceBarriers();
-
-			indexTableUpdateList.clear();
 		}
 	}
 

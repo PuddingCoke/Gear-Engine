@@ -43,14 +43,14 @@ namespace Gear::Core
 	{
 	}
 
-	void GraphicsContext::updateBuffer(const Resource::BufferUpdateSource& updateSource,
+	void GraphicsContext::updateBuffer(const Resource::BufferUpdateResources& updateResources,
 	                                   const void* const data,
 	                                   const uint32_t size)
 	{
-		updateSource.uploadHeap->update(0, data, size);
+		updateResources.uploadHeap->update(0, data, size);
 
 		const Resource::BufferUpdateDesc updateDesc = {
-			.source = updateSource, .dstOffset = 0, .srcOffset = 0, .numBytes = size
+			.resources = updateResources, .dstOffset = 0, .srcOffset = 0, .numBytes = size
 		};
 
 		updateResource(updateDesc);
@@ -62,7 +62,7 @@ namespace Gear::Core
 
 		command->set(updateDesc);
 
-		pushGraphicsCommand(command);
+		uploadHeapCopyCommands.push_back(command);
 	}
 
 	void GraphicsContext::updateResource(const Resource::TextureUpdateDesc& updateDesc)
@@ -71,7 +71,7 @@ namespace Gear::Core
 
 		command->set(updateDesc);
 
-		pushGraphicsCommand(command);
+		uploadHeapCopyCommands.push_back(command);
 	}
 
 	void GraphicsContext::setVSConstants(const uint32_t numValues, const void* const data, uint32_t& offset)
@@ -134,32 +134,32 @@ namespace Gear::Core
 		setShaderConstantBuffer<D3D12Core::ShaderType::COMPUTE>(constantBuffer);
 	}
 
-	void GraphicsContext::setVSConstantBuffer(Resource::IndexTable& indexTable)
+	void GraphicsContext::setVSConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::VERTEX>(indexTable);
 	}
 
-	void GraphicsContext::setHSConstantBuffer(Resource::IndexTable& indexTable)
+	void GraphicsContext::setHSConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::HULL>(indexTable);
 	}
 
-	void GraphicsContext::setDSConstantBuffer(Resource::IndexTable& indexTable)
+	void GraphicsContext::setDSConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::DOMAIN>(indexTable);
 	}
 
-	void GraphicsContext::setGSConstantBuffer(Resource::IndexTable& indexTable)
+	void GraphicsContext::setGSConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::GEOMETRY>(indexTable);
 	}
 
-	void GraphicsContext::setPSConstantBuffer(Resource::IndexTable& indexTable)
+	void GraphicsContext::setPSConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::PIXEL>(indexTable);
 	}
 
-	void GraphicsContext::setCSConstantBuffer(Resource::IndexTable& indexTable)
+	void GraphicsContext::setCSConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
 		setShaderConstantBuffer<D3D12Core::ShaderType::COMPUTE>(indexTable);
 	}
@@ -537,6 +537,20 @@ namespace Gear::Core
 	{
 		graphicsCommandExecuter->begin();
 
+		if (usedDefaultIndexTableList.size())
+		{
+			THROWLOG(LOGERROR()
+			         << "侦测到" << COLORIZEVAR(usedDefaultIndexTableList)
+			         << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？");
+		}
+
+		if (uploadHeapCopyCommands.size())
+		{
+			THROWLOG(LOGERROR()
+			         << "侦测到" << COLORIZEVAR(uploadHeapCopyCommands)
+			         << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？");
+		}
+
 		if (graphicsCommands.size())
 		{
 			THROWLOG(LOGERROR()
@@ -581,7 +595,39 @@ namespace Gear::Core
 
 	void GraphicsContext::end()
 	{
+		// 处理默认索引表更新
+		if (usedDefaultIndexTableList.size())
+		{
+			for (const Resource::IndexTableDesc& indexTableDesc : usedDefaultIndexTableList)
+			{
+				if (indexTableDesc.updater->getNeedUpdate())
+				{
+					const Resource::BufferUpdateDesc updateDesc = indexTableDesc.updater->consumeUpdate();
+
+					auto* const command = UpdateBufferCommand::acquire();
+
+					command->set(updateDesc);
+
+					uploadHeapCopyCommands.push_back(command);
+				}
+
+				indexTableDesc.bindingState->inCheckedList = false;
+			}
+
+			usedDefaultIndexTableList.clear();
+		}
+
 		//执行所有命令
+
+		if (uploadHeapCopyCommands.size())
+		{
+			for (auto* const command : uploadHeapCopyCommands)
+			{
+				command->execute(*graphicsCommandExecuter);
+			}
+
+			uploadHeapCopyCommands.clear();
+		}
 
 		if (graphicsCommands.size())
 		{

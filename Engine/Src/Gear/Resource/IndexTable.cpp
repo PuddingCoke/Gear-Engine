@@ -3,10 +3,9 @@
 namespace Gear::Resource
 {
 	IndexTable::IndexTable() :
-		needUpdate(false),
-		inCheckedList(false),
-		inBindingList(false),
-		bindingState(BindingState::NONE)
+		bindingState{ .binding = IndexTableBindingState::Binding::NONE,
+		              .inBindingList = false,
+		              .inCheckedList = false }
 	{
 	}
 
@@ -14,14 +13,22 @@ namespace Gear::Resource
 	{
 	}
 
-	bool IndexTable::getNeedUpdate() const
+	IndexTableDesc IndexTable::getIndexTableDesc()
 	{
-		return needUpdate;
+		const IndexTableDesc indexTableDesc = { .constantBufferDesc = { .transitionDesc = { .buffer =
+			                                                                                    getBuffer() },
+			                                                            .gpuAddress = getGPUAddress() },
+			                                    .transitionDescs = transitionDescs.data(),
+			                                    .numTransitionDescs = transitionDescs.getSizePtr(),
+			                                    .bindingState = &bindingState,
+			                                    .updater = nullptr };
+
+		return indexTableDesc;
 	}
 
-	void IndexTable::setNeedUpdate(const bool needUpdateParam)
+	IndexTable::operator IndexTableDesc()
 	{
-		needUpdate = needUpdateParam;
+		return getIndexTableDesc();
 	}
 
 	const ShaderResourceDesc::TransitionDesc* IndexTable::getTransitionDescsData() const
@@ -32,45 +39,5 @@ namespace Gear::Resource
 	uint64_t IndexTable::getNumTransitionDescs() const
 	{
 		return transitionDescs.size();
-	}
-
-	bool IndexTable::getInCheckedList() const
-	{
-		return inCheckedList;
-	}
-
-	void IndexTable::pushToCheckedList()
-	{
-		inCheckedList = true;
-	}
-
-	void IndexTable::popFromCheckedList()
-	{
-		inCheckedList = false;
-	}
-
-	bool IndexTable::getInBindingList() const
-	{
-		return inBindingList;
-	}
-
-	void IndexTable::pushToBindingList()
-	{
-		inBindingList = true;
-	}
-
-	void IndexTable::popFromBindingList()
-	{
-		inBindingList = false;
-	}
-
-	IndexTable::BindingState IndexTable::getBindingState() const
-	{
-		return bindingState;
-	}
-
-	void IndexTable::setBindingState(const BindingState bindingStateParam)
-	{
-		bindingState = bindingStateParam;
 	}
 }

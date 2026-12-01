@@ -61,6 +61,8 @@ namespace Gear::Utils
 
 		T& back();
 
+		const size_t* getSizePtr() const;
+
 	private:
 
 		std::array<T, N> arr;
@@ -220,6 +222,12 @@ namespace Gear::Utils
 		}
 
 		return arr[idx - 1ull];
+	}
+
+	template<typename T, size_t N>
+	inline const size_t* StaticVector<T, N>::getSizePtr() const
+	{
+		return &idx;
 	}
 }
 

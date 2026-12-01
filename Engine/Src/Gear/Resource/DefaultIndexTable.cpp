@@ -6,6 +6,11 @@ namespace Gear::Resource
 	{
 	}
 
+	bool DefaultIndexTable::getNeedUpdate() const
+	{
+		return needUpdate;
+	}
+
 	Core::D3D12Resource::Buffer* DefaultIndexTable::getBuffer() const
 	{
 		return cbuffer->getBuffer();
@@ -16,22 +21,33 @@ namespace Gear::Resource
 		return cbuffer->getGPUAddress();
 	}
 
-	BufferUpdateDesc DefaultIndexTable::getUpdateDesc() const
+	IndexTableDesc DefaultIndexTable::getIndexTableDesc()
 	{
-		const BufferUpdateSource updateSubStruct = cbuffer->getBufferUpdateSource();
+		const IndexTableDesc indexTableDesc = { .constantBufferDesc = { .transitionDesc = { .buffer =
+			                                                                                    getBuffer() },
+			                                                            .gpuAddress = getGPUAddress() },
+			                                    .transitionDescs = transitionDescs.data(),
+			                                    .numTransitionDescs = transitionDescs.getSizePtr(),
+			                                    .bindingState = &bindingState,
+			                                    .updater = this };
 
-		updateSubStruct.uploadHeap->update(0, shadowIndices, byteSize);
+		return indexTableDesc;
+	}
+
+	BufferUpdateDesc DefaultIndexTable::consumeUpdate()
+	{
+		needUpdate = false;
+
+		const BufferUpdateResources updateResources = cbuffer->getBufferUpdateResources();
+
+		const uint64_t updateSize = getNumTransitionDescs() * sizeof(uint32_t);
+
+		updateResources.uploadHeap->update(0, shadowIndices, updateSize);
 
 		const BufferUpdateDesc updateDesc = {
-			.source = updateSubStruct, .dstOffset = 0, .srcOffset = 0, .numBytes = byteSize
+			.resources = updateResources, .dstOffset = 0, .srcOffset = 0, .numBytes = updateSize
 		};
 
 		return updateDesc;
-	}
-
-	void DefaultIndexTable::updateIndices()
-	{
-		//影子数据已在更新资源描述时写好，这里只负责消费更新标记
-		setNeedUpdate(false);
 	}
 }

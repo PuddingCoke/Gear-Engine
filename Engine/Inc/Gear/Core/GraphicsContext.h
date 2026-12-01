@@ -57,7 +57,7 @@ namespace Gear::Core
 		~GraphicsContext();
 
 		//更新缓冲
-		void updateBuffer(const Resource::BufferUpdateSource& updateSource,
+		void updateBuffer(const Resource::BufferUpdateResources& updateResources,
 		                  const void* const data,
 		                  const uint32_t size);
 
@@ -133,17 +133,17 @@ namespace Gear::Core
 
 		void setCSConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
-		void setVSConstantBuffer(Resource::IndexTable& indexTable);
+		void setVSConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
-		void setHSConstantBuffer(Resource::IndexTable& indexTable);
+		void setHSConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
-		void setDSConstantBuffer(Resource::IndexTable& indexTable);
+		void setDSConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
-		void setGSConstantBuffer(Resource::IndexTable& indexTable);
+		void setGSConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
-		void setPSConstantBuffer(Resource::IndexTable& indexTable);
+		void setPSConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
-		void setCSConstantBuffer(Resource::IndexTable& indexTable);
+		void setCSConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
 		void setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState);
 
@@ -273,13 +273,17 @@ namespace Gear::Core
 		void setShaderConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
 		template<D3D12Core::ShaderType ShaderType>
-		void setShaderConstantBuffer(Resource::IndexTable& indexTable);
+		void setShaderConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
 		void flushSetRootParameterCommands();
 
 		GraphicsCommandExecuterPtr graphicsCommandExecuter;
 
+		std::vector<GraphicsCommand*> uploadHeapCopyCommands;
+
 		std::vector<GraphicsCommand*> graphicsCommands;
+
+		std::vector<Resource::IndexTableDesc> usedDefaultIndexTableList;
 
 		//需要重排序常量设置指令和根常量缓冲设置指令，因为用户可能在任意位置调用 SetPipelineState，而 SetPipelineState 可能改变根签名
 		//对于根常量来说这会导致当前设置的常量失效，因此必须重排序根常量设置到 SetPipelineState 后
@@ -690,8 +694,15 @@ namespace Gear::Core
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
-	void GraphicsContext::setShaderConstantBuffer(Resource::IndexTable& indexTable)
+	void GraphicsContext::setShaderConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
+		if (indexTable.updater && !indexTable.bindingState->inCheckedList)
+		{
+			indexTable.bindingState->inCheckedList = true;
+
+			usedDefaultIndexTableList.push_back(indexTable);
+		}
+
 		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
 			auto* const command = SetVSIndexTableCommand::acquire();

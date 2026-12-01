@@ -15,19 +15,19 @@ namespace Gear
 		{
 		public:
 
-			void set(Resource::IndexTable& indexTableParam)
+			void set(const Resource::IndexTableDesc& indexTableDescParam)
 			{
-				indexTable = &indexTableParam;
+				indexTableDesc = indexTableDescParam;
 			}
 
 			void execute(GraphicsCommandExecuter& executer) override
 			{
-				executer.setConstantBuffer<ShaderType>(*indexTable);
+				executer.setConstantBuffer<ShaderType>(indexTableDesc);
 			}
 
 		private:
 
-			Resource::IndexTable* indexTable;
+			Resource::IndexTableDesc indexTableDesc;
 		};
 
 		using SetVSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::VERTEX>;
