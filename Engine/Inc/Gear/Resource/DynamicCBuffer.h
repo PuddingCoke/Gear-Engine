@@ -11,7 +11,8 @@ namespace Gear::Resource
 {
 	CREATESAFETYPE(DynamicCBuffer);
 
-	//注意：不必每帧都更新，因为内部实现使用影子缓冲区
+	//可以在任意位置调用更新API
+	//不必每帧都更新，内部实现使用影子缓冲区
 	class DynamicCBuffer : public ImmutableCBuffer
 	{
 	public:

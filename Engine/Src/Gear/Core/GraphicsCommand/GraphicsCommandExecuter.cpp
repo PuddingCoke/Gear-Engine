@@ -642,9 +642,9 @@ namespace Gear::Core
 		}
 	}
 
-	void GraphicsCommandExecuter::pushRootConstantBufferDesc(const RootConstantBufferDesc& desc)
+	void GraphicsCommandExecuter::resetRootParameterCache(RootParameterCache& cache)
 	{
-		rootConstantBufferDescs.push(desc);
+		cache.validMask = 0ull;
 	}
 
 	void GraphicsCommandExecuter::flushRenderTargetClearDescs()
@@ -688,6 +688,9 @@ namespace Gear::Core
 
 			commandList->setGraphicsRootSignature(rootSignature->get());
 
+			//根签名改变了，之前设置的所有根参数全部失效
+			resetRootParameterCache(graphicsRootParameterCache);
+
 			commandList->setGraphicsRootConstantBuffer(
 				D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
 				RenderEngine::getEngineGlobalCBufferAddress());
@@ -701,6 +704,9 @@ namespace Gear::Core
 			computeRootSignature = rootSignature;
 
 			commandList->setComputeRootSignature(rootSignature->get());
+
+			//根签名改变了，之前设置的所有根参数全部失效
+			resetRootParameterCache(computeRootParameterCache);
 
 			commandList->setComputeRootConstantBuffer(
 				D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
@@ -886,6 +892,8 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::resetGraphicsRootSignature()
 	{
 		graphicsRootSignature = nullptr;
+
+		resetRootParameterCache(graphicsRootParameterCache);
 	}
 
 	void GraphicsCommandExecuter::resetPrimitiveTopology()
@@ -898,6 +906,8 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::resetComputeRootSignature()
 	{
 		computeRootSignature = nullptr;
+
+		resetRootParameterCache(computeRootParameterCache);
 	}
 
 	void GraphicsCommandExecuter::constantsWriteCheck(const D3D12Core::ShaderType shaderType,

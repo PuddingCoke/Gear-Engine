@@ -182,6 +182,15 @@ namespace Gear::Core
 			D3D12_GPU_VIRTUAL_ADDRESS gpuAddress;
 		};
 
+		//记录每个根参数最近一次设置的值，用于避免重复调用图形API
+		//因为根签名的最大推荐双字为 64 DWORD，所以根参数索引范围是[0, 63]
+		struct RootParameterCache
+		{
+			D3D12_GPU_VIRTUAL_ADDRESS values[64] = {};
+
+			uint64_t validMask = 0ull;
+		};
+
 		struct RenderTargetClearDesc
 		{
 			D3D12_CPU_DESCRIPTOR_HANDLE handle;
@@ -236,7 +245,15 @@ namespace Gear::Core
 		                        const uint32_t numDescs,
 		                        const uint32_t targetSRVState);
 
-		void pushRootConstantBufferDesc(const RootConstantBufferDesc& desc);
+		template<bool IsGraphicsRootSignature>
+		void setRootConstantBuffer(const uint32_t rootParameterIndex,
+		                           const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress);
+
+		void resetRootParameterCache(RootParameterCache& cache);
+
+		template<bool IsGraphicsRootSignature>
+		void pushRootConstantBufferDesc(const uint32_t rootParameterIndex,
+		                                const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress);
 
 		template<bool IsGraphicsRootSignature>
 		void flushRootConstantBufferDescs();
@@ -300,12 +317,21 @@ namespace Gear::Core
 
 		const D3D12Core::RootSignature* computeRootSignature;
 
+		RootParameterCache graphicsRootParameterCache;
+
+		RootParameterCache computeRootParameterCache;
+
 		//以下是用于每次draw call或dispatch call的临时资源
 
 		//这里有个假设，微软的官方文档说每个根签名最多有 64 个 DWORD
-		Utils::StaticVector<RootConstantBufferDesc,
-		                    D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perDescriptorDWORD>
-			rootConstantBufferDescs{ TOSTRING(rootConstantBufferDescs) };
+		using RootConstantBufferDescs = Utils::StaticVector<
+			RootConstantBufferDesc,
+			D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perDescriptorDWORD>;
+
+		//图形与计算的根常量缓冲设置分开记录，避免用错误的API下发
+		RootConstantBufferDescs graphicsRootConstantBufferDescs{ TOSTRING(graphicsRootConstantBufferDescs) };
+
+		RootConstantBufferDescs computeRootConstantBufferDescs{ TOSTRING(computeRootConstantBufferDescs) };
 
 		Utils::StaticVector<RenderTargetClearDesc, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
 			renderTargetClearDescs{ TOSTRING(renderTargetClearDescs) };
@@ -456,7 +482,14 @@ namespace Gear::Core
 			rootParameterIndex = getGraphicsRootSignature()->getMSConstantBufferParameterIndex();
 		}
 
-		pushRootConstantBufferDesc({ rootParameterIndex, constantBuffer.gpuAddress });
+		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
+		{
+			pushRootConstantBufferDesc<false>(rootParameterIndex, constantBuffer.gpuAddress);
+		}
+		else
+		{
+			pushRootConstantBufferDesc<true>(rootParameterIndex, constantBuffer.gpuAddress);
+		}
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -529,34 +562,97 @@ namespace Gear::Core
 	}
 
 	template<bool IsGraphicsRootSignature>
+	void GraphicsCommandExecuter::setRootConstantBuffer(const uint32_t rootParameterIndex,
+	                                                   const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress)
+	{
+		RootParameterCache& cache = IsGraphicsRootSignature ? graphicsRootParameterCache
+		                                                    : computeRootParameterCache;
+
+		const uint64_t bit = 1ull << rootParameterIndex;
+
+		if ((cache.validMask & bit) != 0ull && cache.values[rootParameterIndex] == gpuAddress)
+		{
+			return;
+		}
+
+		if constexpr (IsGraphicsRootSignature)
+		{
+			commandList->setGraphicsRootConstantBuffer(rootParameterIndex, gpuAddress);
+		}
+		else
+		{
+			commandList->setComputeRootConstantBuffer(rootParameterIndex, gpuAddress);
+		}
+
+		cache.values[rootParameterIndex] = gpuAddress;
+
+		cache.validMask |= bit;
+	}
+
+	template<bool IsGraphicsRootSignature>
+	void GraphicsCommandExecuter::pushRootConstantBufferDesc(const uint32_t rootParameterIndex,
+	                                                        const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress)
+	{
+		if constexpr (IsGraphicsRootSignature)
+		{
+			//同一个draw call内不允许重复绑定同一个根参数
+			for (const RootConstantBufferDesc& existing : graphicsRootConstantBufferDescs)
+			{
+				if (existing.rootParameterIndex == rootParameterIndex)
+				{
+					THROWLOG(LOGERROR() << "同一个 draw call 内重复绑定了根参数索引为"
+					                    << rootParameterIndex << "的常量缓冲！");
+				}
+			}
+
+			graphicsRootConstantBufferDescs.push({ rootParameterIndex, gpuAddress });
+		}
+		else
+		{
+			for (const RootConstantBufferDesc& existing : computeRootConstantBufferDescs)
+			{
+				if (existing.rootParameterIndex == rootParameterIndex)
+				{
+					THROWLOG(LOGERROR() << "同一个 dispatch call 内重复绑定了根参数索引为"
+					                    << rootParameterIndex << "的常量缓冲！");
+				}
+			}
+
+			computeRootConstantBufferDescs.push({ rootParameterIndex, gpuAddress });
+		}
+	}
+
+	template<bool IsGraphicsRootSignature>
 	void GraphicsCommandExecuter::flushRootConstantBufferDescs()
 	{
-		if (rootConstantBufferDescs.size())
+		if constexpr (IsGraphicsRootSignature)
 		{
-			if constexpr (IsGraphicsRootSignature)
+			//同一帧内混用图形与计算的根常量缓冲没有任何使用场景
+			if (computeRootConstantBufferDescs.size())
 			{
-				for (const RootConstantBufferDesc& desc : rootConstantBufferDescs)
-				{
-					const uint32_t rootParameterIndex = desc.rootParameterIndex;
-
-					const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress = desc.gpuAddress;
-
-					commandList->setGraphicsRootConstantBuffer(rootParameterIndex, gpuAddress);
-				}
-			}
-			else
-			{
-				for (const RootConstantBufferDesc& desc : rootConstantBufferDescs)
-				{
-					const uint32_t rootParameterIndex = desc.rootParameterIndex;
-
-					const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress = desc.gpuAddress;
-
-					commandList->setComputeRootConstantBuffer(rootParameterIndex, gpuAddress);
-				}
+				THROWLOG(LOGERROR() << "侦测到计算根签名的根常量缓冲设置表非空！");
 			}
 
-			rootConstantBufferDescs.clear();
+			for (const RootConstantBufferDesc& desc : graphicsRootConstantBufferDescs)
+			{
+				setRootConstantBuffer<true>(desc.rootParameterIndex, desc.gpuAddress);
+			}
+
+			graphicsRootConstantBufferDescs.clear();
+		}
+		else
+		{
+			if (graphicsRootConstantBufferDescs.size())
+			{
+				THROWLOG(LOGERROR() << "侦测到图形根签名的根常量缓冲设置表非空！");
+			}
+
+			for (const RootConstantBufferDesc& desc : computeRootConstantBufferDescs)
+			{
+				setRootConstantBuffer<false>(desc.rootParameterIndex, desc.gpuAddress);
+			}
+
+			computeRootConstantBufferDescs.clear();
 		}
 	}
 

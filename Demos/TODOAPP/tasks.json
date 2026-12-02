@@ -1,7 +1,6 @@
 [
   "_DEBUG宏块下的if检查要考虑下是否去除ifdef _DEBUG",
-  "RootSignature 常量个数调整",
-  "常量缓冲绑定去重",
+  "潜在BUG set*SConstants setConstantBuffer 需要状态机机制",
   "IndexTable继承常量缓冲类",
   "TextBatch & PrimitiveBatch",
   "开场动画，视频解码框架",

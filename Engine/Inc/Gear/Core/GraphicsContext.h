@@ -56,13 +56,15 @@ namespace Gear::Core
 
 		~GraphicsContext();
 
-		//更新缓冲
+		//更新缓冲，会被重排序到首位执行
 		void updateBuffer(const Resource::BufferUpdateResources& updateResources,
 		                  const void* const data,
 		                  const uint32_t size);
 
+		//更新缓冲，会被重排序到首位执行
 		void updateResource(const Resource::BufferUpdateDesc& updateDesc);
 
+		//更新纹理，会被重排序到首位执行
 		void updateResource(const Resource::TextureUpdateDesc& updateDesc);
 
 		//以下的方法用于设置每个着色器独享的根常量
@@ -164,12 +166,13 @@ namespace Gear::Core
 		void clearDefRenderTargetInstant(const float clearValue[4]);
 
 		//推迟到draw call清理渲染目标视图
+		//注意：desc 必须要在 setRenderTargets 的 renderTargets 中
 		void clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
 
 		//立刻清理渲染目标视图
 		void clearRenderTargetInstant(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
 
-		//清理下一个draw call即将绑定或已经绑定的深度模板视图
+		//清理当前 draw call 绑定的深度模板视图
 		void clearDepthStencil(const D3D12_CLEAR_FLAGS flags, const float depth, const uint8_t stencil);
 
 		//立刻清理深度模板视图
