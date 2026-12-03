@@ -384,32 +384,14 @@ namespace Gear::Core
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
 
-		const uint32_t numPixelShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation() -
-		                          pixelShaderResourceDescPtrOffset);
-
-		const uint32_t numNonPixelShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation() -
-		                          nonPixelShaderResourceDescPtrOffset);
-
 		auto* const command = DrawCommand::acquire();
 
-		command->set(pixelShaderResourceDescPtrOffset,
-		             numPixelShaderResourceDesc,
-		             nonPixelShaderResourceDescPtrOffset,
-		             numNonPixelShaderResourceDesc,
-		             vertexCountPerInstance,
+		command->set(vertexCountPerInstance,
 		             instanceCount,
 		             startVertexLocation,
 		             startInstanceLocation);
 
 		pushGraphicsCommand(command);
-
-		pixelShaderResourceDescPtrOffset =
-			graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation();
-
-		nonPixelShaderResourceDescPtrOffset =
-			graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation();
 	}
 
 	void GraphicsContext::drawQuad()
@@ -440,33 +422,15 @@ namespace Gear::Core
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
 
-		const uint32_t numPixelShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation() -
-		                          pixelShaderResourceDescPtrOffset);
-
-		const uint32_t numNonPixelShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation() -
-		                          nonPixelShaderResourceDescPtrOffset);
-
 		auto* const command = DrawIndexedCommand::acquire();
 
-		command->set(pixelShaderResourceDescPtrOffset,
-		             numPixelShaderResourceDesc,
-		             nonPixelShaderResourceDescPtrOffset,
-		             numNonPixelShaderResourceDesc,
-		             indexCountPerInstance,
+		command->set(indexCountPerInstance,
 		             instanceCount,
 		             startIndexLocation,
 		             baseVertexLocation,
 		             startInstanceLocation);
 
 		pushGraphicsCommand(command);
-
-		pixelShaderResourceDescPtrOffset =
-			graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation();
-
-		nonPixelShaderResourceDescPtrOffset =
-			graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation();
 	}
 
 	void GraphicsContext::dispatchGrp(const uint32_t threadGroupCountX,
@@ -478,22 +442,13 @@ namespace Gear::Core
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
 
-		const uint32_t numNonPixelShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation() -
-		                          nonPixelShaderResourceDescPtrOffset);
-
 		auto* const command = DispatchGrpCommand::acquire();
 
-		command->set(nonPixelShaderResourceDescPtrOffset,
-		             numNonPixelShaderResourceDesc,
-		             threadGroupCountX,
+		command->set(threadGroupCountX,
 		             threadGroupCountY,
 		             threadGroupCountZ);
 
 		pushGraphicsCommand(command);
-
-		nonPixelShaderResourceDescPtrOffset =
-			graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation();
 	}
 
 	void GraphicsContext::dispatchDim(const uint32_t dispatchThreadCountX,
@@ -505,22 +460,13 @@ namespace Gear::Core
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
 
-		const uint32_t numNonPixelShaderResourceDesc =
-			static_cast<uint32_t>(graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation() -
-		                          nonPixelShaderResourceDescPtrOffset);
-
 		auto* const command = DispatchDimCommand::acquire();
 
-		command->set(nonPixelShaderResourceDescPtrOffset,
-		             numNonPixelShaderResourceDesc,
-		             dispatchThreadCountX,
+		command->set(dispatchThreadCountX,
 		             dispatchThreadCountY,
 		             dispatchThreadCountZ);
 
 		pushGraphicsCommand(command);
-
-		nonPixelShaderResourceDescPtrOffset =
-			graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation();
 	}
 
 	void GraphicsContext::dispatchDim(const DirectX::XMUINT3 dispatchThreadCount)
@@ -570,12 +516,6 @@ namespace Gear::Core
 
 		vertexBufferViewsPtrOffset = graphicsCommandExecuter->getVertexBufferViewsWriteLocation();
 
-		pixelShaderResourceDescPtrOffset =
-			graphicsCommandExecuter->getPixelShaderResourceDescsWriteLocation();
-
-		nonPixelShaderResourceDescPtrOffset =
-			graphicsCommandExecuter->getNonPixelShaderResourceDescsWriteLocation();
-
 		renderTargetDescsPtrOffset = graphicsCommandExecuter->getRenderTargetDescsWriteLocation();
 
 		vertexBufferDescsPtrOffset = graphicsCommandExecuter->getVertexBufferDescsWriteLocation();
@@ -588,6 +528,9 @@ namespace Gear::Core
 			shaderConstantsStartOffsets[i] = UINT32_MAX;
 
 			numShaderConstantsValues[i] = 0;
+
+			shaderResourceDescsPtrOffsets[i] = graphicsCommandExecuter->getShaderResourceDescsWriteLocation(
+				static_cast<D3D12Core::ShaderType>(i));
 		}
 
 		CommandPoolRegistry::resetAll();

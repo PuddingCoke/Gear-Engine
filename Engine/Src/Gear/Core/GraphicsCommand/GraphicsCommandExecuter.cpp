@@ -135,7 +135,24 @@ namespace Gear::Core
 
 			graphicsState = &graphicsPipelineState;
 
-			setGraphicsRootSignature(graphicsState->getRootSignature());
+			//因为一般同一时间只会使用一种管线状态且不论使用哪种新的管线状态都意味着新的开始
+			//因此图形与计算两侧登记的着色器资源都要失效
+			resetConstantResources();
+
+			if (!setGraphicsRootSignature(graphicsState->getRootSignature()))
+			{
+				//根签名没变，但新 pass 不应该继承上一条 pass 绑定的根常量缓冲
+				//这里也许没必要解绑，但是也许会有意外情况，就先这么处理了
+				for (uint32_t i = 0; i < 64; i++)
+				{
+					if ((graphicsRootParameterCache.validMask & (1ull << i)) != 0ull)
+					{
+						commandList->setGraphicsRootConstantBuffer(i, 0ull);
+					}
+				}
+
+				resetRootParameterCache(graphicsRootParameterCache);
+			}
 		}
 	}
 
@@ -147,9 +164,26 @@ namespace Gear::Core
 		{
 			computeState = &computePipelineState;
 
-			setPipelineState(computeState->getPipelineState());
+			//因为一般同一时间只会使用一种管线状态且不论使用哪种新的管线状态都意味着新的开始
+			//因此图形与计算两侧登记的着色器资源都要失效
+			resetConstantResources();
 
-			setComputeRootSignature(computeState->getRootSignature());
+			if (!setComputeRootSignature(computeState->getRootSignature()))
+			{
+				//根签名没变，但新 pass 不应该继承上一条 pass 绑定的根常量缓冲
+				//这里也许没必要解绑，但是也许会有意外情况，就先这么处理了
+				for (uint32_t i = 0; i < 64; i++)
+				{
+					if ((computeRootParameterCache.validMask & (1ull << i)) != 0ull)
+					{
+						commandList->setComputeRootConstantBuffer(i, 0ull);
+					}
+				}
+
+				resetRootParameterCache(computeRootParameterCache);
+			}
+
+			setPipelineState(computeState->getPipelineState());
 		}
 	}
 
@@ -344,23 +378,6 @@ namespace Gear::Core
 		commandList->setScissorRects(1, &rt);
 	}
 
-	void GraphicsCommandExecuter::setPixelShaderResources(const uint64_t pixelShaderResourceDescPtrOffset,
-	                                                      const uint32_t numPixelShaderResourceDesc)
-	{
-		setShaderResources(pixelShaderResourceDescs.data() + pixelShaderResourceDescPtrOffset,
-		                   numPixelShaderResourceDesc,
-		                   D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-	}
-
-	void GraphicsCommandExecuter::setNonPixelShaderResources(
-		const uint64_t nonPixelShaderResourceDescPtrOffset,
-		const uint32_t numNonPixelShaderResourceDesc)
-	{
-		setShaderResources(nonPixelShaderResourceDescs.data() + nonPixelShaderResourceDescPtrOffset,
-		                   numNonPixelShaderResourceDesc,
-		                   D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-	}
-
 	void GraphicsCommandExecuter::draw(const uint32_t vertexCountPerInstance,
 	                                   const uint32_t instanceCount,
 	                                   const uint32_t startVertexLocation,
@@ -471,6 +488,8 @@ namespace Gear::Core
 
 		resetTrackedStates();
 
+		resetConstantResources();
+
 		renderTargetHandles.clear();
 
 		renderTargetFormats.clear();
@@ -480,11 +499,9 @@ namespace Gear::Core
 		for (uint32_t i = 0; i < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); i++)
 		{
 			shaderConstants[i].clear();
+
+			shaderResourceDescs[i].clear();
 		}
-
-		pixelShaderResourceDescs.clear();
-
-		nonPixelShaderResourceDescs.clear();
 
 		renderTargetDescs.clear();
 
@@ -535,14 +552,10 @@ namespace Gear::Core
 		return shaderConstants[static_cast<uint32_t>(shaderType)].size();
 	}
 
-	uint64_t GraphicsCommandExecuter::getPixelShaderResourceDescsWriteLocation() const
+	uint64_t GraphicsCommandExecuter::getShaderResourceDescsWriteLocation(
+		const D3D12Core::ShaderType shaderType) const
 	{
-		return pixelShaderResourceDescs.size();
-	}
-
-	uint64_t GraphicsCommandExecuter::getNonPixelShaderResourceDescsWriteLocation() const
-	{
-		return nonPixelShaderResourceDescs.size();
+		return shaderResourceDescs[static_cast<uint32_t>(shaderType)].size();
 	}
 
 	uint64_t GraphicsCommandExecuter::getRenderTargetDescsWriteLocation() const
@@ -578,14 +591,12 @@ namespace Gear::Core
 			shaderConstants[static_cast<uint32_t>(shaderType)].end(), srcBegin, srcBegin + count);
 	}
 
-	void GraphicsCommandExecuter::pushPixelShaderResourceDesc(const Resource::ShaderResourceDesc& desc)
+	void GraphicsCommandExecuter::pushShaderResourceDesc(const D3D12Core::ShaderType shaderType,
+	                                                     const Resource::ShaderResourceDesc& desc,
+	                                                     const uint32_t constantWriteOffset)
 	{
-		pixelShaderResourceDescs.push_back(desc.transitionDesc);
-	}
-
-	void GraphicsCommandExecuter::pushNonPixelShaderResourceDesc(const Resource::ShaderResourceDesc& desc)
-	{
-		nonPixelShaderResourceDescs.push_back(desc.transitionDesc);
+		shaderResourceDescs[static_cast<uint32_t>(shaderType)].push_back(
+			{ desc.transitionDesc, constantWriteOffset });
 	}
 
 	void GraphicsCommandExecuter::pushRenderTargetDesc(const Resource::RenderTargetDesc& desc)
@@ -629,19 +640,6 @@ namespace Gear::Core
 		}
 	}
 
-	void GraphicsCommandExecuter::setShaderResources(
-		const Resource::ShaderResourceDesc::TransitionDesc* const descs,
-		const uint32_t numDescs,
-		const uint32_t targetSRVState)
-	{
-		for (uint32_t i = 0; i < numDescs; i++)
-		{
-			const Resource::ShaderResourceDesc::TransitionDesc& desc = descs[i];
-
-			setResourceState(desc, targetSRVState);
-		}
-	}
-
 	void GraphicsCommandExecuter::resetRootParameterCache(RootParameterCache& cache)
 	{
 		cache.validMask = 0ull;
@@ -679,39 +677,47 @@ namespace Gear::Core
 		}
 	}
 
-	void GraphicsCommandExecuter::setGraphicsRootSignature(
+	bool GraphicsCommandExecuter::setGraphicsRootSignature(
 		const D3D12Core::RootSignature* const rootSignature)
 	{
-		if (graphicsRootSignature != rootSignature)
+		if (graphicsRootSignature == rootSignature)
 		{
-			graphicsRootSignature = rootSignature;
-
-			commandList->setGraphicsRootSignature(rootSignature->get());
-
-			//根签名改变了，之前设置的所有根参数全部失效
-			resetRootParameterCache(graphicsRootParameterCache);
-
-			commandList->setGraphicsRootConstantBuffer(
-				D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
-				RenderEngine::getEngineGlobalCBufferAddress());
+			return false;
 		}
+
+		graphicsRootSignature = rootSignature;
+
+		commandList->setGraphicsRootSignature(rootSignature->get());
+
+		//根签名改变了，之前设置的所有根参数全部失效
+		resetRootParameterCache(graphicsRootParameterCache);
+
+		commandList->setGraphicsRootConstantBuffer(
+			D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
+			RenderEngine::getEngineGlobalCBufferAddress());
+
+		return true;
 	}
 
-	void GraphicsCommandExecuter::setComputeRootSignature(const D3D12Core::RootSignature* const rootSignature)
+	bool GraphicsCommandExecuter::setComputeRootSignature(const D3D12Core::RootSignature* const rootSignature)
 	{
-		if (computeRootSignature != rootSignature)
+		if (computeRootSignature == rootSignature)
 		{
-			computeRootSignature = rootSignature;
-
-			commandList->setComputeRootSignature(rootSignature->get());
-
-			//根签名改变了，之前设置的所有根参数全部失效
-			resetRootParameterCache(computeRootParameterCache);
-
-			commandList->setComputeRootConstantBuffer(
-				D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
-				RenderEngine::getEngineGlobalCBufferAddress());
+			return false;
 		}
+
+		computeRootSignature = rootSignature;
+
+		commandList->setComputeRootSignature(rootSignature->get());
+
+		//根签名改变了，之前设置的所有根参数全部失效
+		resetRootParameterCache(computeRootParameterCache);
+
+		commandList->setComputeRootConstantBuffer(
+			D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
+			RenderEngine::getEngineGlobalCBufferAddress());
+
+		return true;
 	}
 
 	const D3D12Core::RootSignature* GraphicsCommandExecuter::getGraphicsRootSignature() const
@@ -864,6 +870,8 @@ namespace Gear::Core
 			switchGraphicsPipelineState = false;
 		}
 
+		rebindShaderResources<true>();
+
 		commandList->flushResourceBarriers();
 
 		flushRootConstantBufferDescs<true>();
@@ -882,11 +890,21 @@ namespace Gear::Core
 			THROWLOG(LOGERROR() << "dispatch 前必须设置计算管线状态");
 		}
 
+		rebindShaderResources<false>();
+
 		commandList->flushResourceBarriers();
 
 		flushRootConstantBufferDescs<false>();
 
 		flushIndexTableBindingList();
+	}
+
+	void GraphicsCommandExecuter::resetConstantResources()
+	{
+		for (uint32_t s = 0; s < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); s++)
+		{
+			constantResourceValid[s] = 0u;
+		}
 	}
 
 	void GraphicsCommandExecuter::resetGraphicsRootSignature()

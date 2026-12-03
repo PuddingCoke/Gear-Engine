@@ -12,23 +12,11 @@ namespace Gear::Core
 
 		template<bool D = DrawIndexed>
 			requires(!D)
-		void set(const uint64_t pixelShaderResourceDescPtrOffsetParam,
-		         const uint32_t numPixelShaderResourceDescParam,
-		         const uint64_t nonPixelShaderResourceDescPtrOffsetParam,
-		         const uint32_t numNonPixelShaderResourceDescParam,
-		         const uint32_t vertexCountPerInstanceParam,
+		void set(const uint32_t vertexCountPerInstanceParam,
 		         const uint32_t instanceCountParam,
 		         const uint32_t startVertexLocationParam,
 		         const uint32_t startInstanceLocationParam)
 		{
-			pixelShaderResourceDescPtrOffset = pixelShaderResourceDescPtrOffsetParam;
-
-			numPixelShaderResourceDesc = numPixelShaderResourceDescParam;
-
-			nonPixelShaderResourceDescPtrOffset = nonPixelShaderResourceDescPtrOffsetParam;
-
-			numNonPixelShaderResourceDesc = numNonPixelShaderResourceDescParam;
-
 			drawData.vertexCountPerInstance = vertexCountPerInstanceParam;
 
 			drawData.instanceCount = instanceCountParam;
@@ -40,24 +28,12 @@ namespace Gear::Core
 
 		template<bool D = DrawIndexed>
 			requires(D)
-		void set(const uint64_t pixelShaderResourceDescPtrOffsetParam,
-		         const uint32_t numPixelShaderResourceDescParam,
-		         const uint64_t nonPixelShaderResourceDescPtrOffsetParam,
-		         const uint32_t numNonPixelShaderResourceDescParam,
-		         const uint32_t indexCountPerInstanceParam,
+		void set(const uint32_t indexCountPerInstanceParam,
 		         const uint32_t instanceCountParam,
 		         const uint32_t startIndexLocationParam,
 		         const int32_t baseVertexLocationParam,
 		         const uint32_t startInstanceLocationParam)
 		{
-			pixelShaderResourceDescPtrOffset = pixelShaderResourceDescPtrOffsetParam;
-
-			numPixelShaderResourceDesc = numPixelShaderResourceDescParam;
-
-			nonPixelShaderResourceDescPtrOffset = nonPixelShaderResourceDescPtrOffsetParam;
-
-			numNonPixelShaderResourceDesc = numNonPixelShaderResourceDescParam;
-
 			drawIndexedData.indexCountPerInstance = indexCountPerInstanceParam;
 
 			drawIndexedData.instanceCount = instanceCountParam;
@@ -71,11 +47,6 @@ namespace Gear::Core
 
 		void execute(GraphicsCommandExecuter& executer) override
 		{
-			executer.setPixelShaderResources(pixelShaderResourceDescPtrOffset, numPixelShaderResourceDesc);
-
-			executer.setNonPixelShaderResources(nonPixelShaderResourceDescPtrOffset,
-			                                    numNonPixelShaderResourceDesc);
-
 			if constexpr (DrawIndexed)
 			{
 				executer.drawIndexed(drawIndexedData.indexCountPerInstance,
@@ -94,14 +65,6 @@ namespace Gear::Core
 		}
 
 	private:
-
-		uint64_t pixelShaderResourceDescPtrOffset;
-
-		uint32_t numPixelShaderResourceDesc;
-
-		uint64_t nonPixelShaderResourceDescPtrOffset;
-
-		uint32_t numNonPixelShaderResourceDesc;
 
 		union
 		{

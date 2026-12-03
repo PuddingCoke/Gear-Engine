@@ -81,7 +81,8 @@ namespace Gear::Core::D3D12Core
 
 		static constexpr uint32_t perDescriptorDWORD = 2u;
 
-		//32个常量已经足够慷慨了，总计32个DWORD
+		//32个常量已经足够慷慨了，总计 32 个DWORD
+		//不要修改这个值，大量的逻辑都依赖它
 		static constexpr uint32_t maxPerShaderConstants = 32u;
 
 	private:

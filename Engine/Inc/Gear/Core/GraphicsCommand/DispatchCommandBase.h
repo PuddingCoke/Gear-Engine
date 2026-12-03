@@ -10,16 +10,10 @@ namespace Gear::Core
 	{
 	public:
 
-		void set(const uint64_t nonPixelShaderResourceDescPtrOffsetParam,
-		         const uint32_t numNonPixelShaderResourceDescParam,
-		         const uint32_t dispatchCountXParam,
+		void set(const uint32_t dispatchCountXParam,
 		         const uint32_t dispatchCountYParam,
 		         const uint32_t dispatchCountZParam)
 		{
-			nonPixelShaderResourceDescPtrOffset = nonPixelShaderResourceDescPtrOffsetParam;
-
-			numNonPixelShaderResourceDesc = numNonPixelShaderResourceDescParam;
-
 			dispatchCountX = dispatchCountXParam;
 
 			dispatchCountY = dispatchCountYParam;
@@ -29,9 +23,6 @@ namespace Gear::Core
 
 		void execute(GraphicsCommandExecuter& executer) override
 		{
-			executer.setNonPixelShaderResources(nonPixelShaderResourceDescPtrOffset,
-			                                    numNonPixelShaderResourceDesc);
-
 			if constexpr (DispatchGrp)
 			{
 				executer.dispatchGrp(dispatchCountX, dispatchCountY, dispatchCountZ);
@@ -43,10 +34,6 @@ namespace Gear::Core
 		}
 
 	private:
-
-		uint64_t nonPixelShaderResourceDescPtrOffset;
-
-		uint32_t numNonPixelShaderResourceDesc;
 
 		uint32_t dispatchCountX;
 

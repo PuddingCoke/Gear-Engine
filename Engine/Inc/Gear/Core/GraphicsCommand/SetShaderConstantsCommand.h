@@ -14,18 +14,27 @@ namespace Gear::Core
 
 		void set(const uint64_t dataPtrOffsetParam,
 		         const uint32_t numConstantValuesParam,
-		         const uint32_t constantWriteOffsetParam)
+		         const uint32_t constantWriteOffsetParam,
+		         const uint64_t descPtrOffsetParam,
+		         const uint32_t descCountParam,
+		         const uint32_t resetFlagsParam)
 		{
 			dataPtrOffset = dataPtrOffsetParam;
 
 			numConstantValues = numConstantValuesParam;
 
 			constantWriteOffset = constantWriteOffsetParam;
+
+			descPtrOffset = descPtrOffsetParam;
+
+			descCount = descCountParam;
+
+			resetFlags = resetFlagsParam;
 		}
 
 		void execute(GraphicsCommandExecuter& executer) override
 		{
-			executer.setShaderConstants<ShaderType>(dataPtrOffset, numConstantValues, constantWriteOffset);
+			executer.setShaderConstants<ShaderType>(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
 		}
 
 	private:
@@ -38,6 +47,15 @@ namespace Gear::Core
 
 		/// @brief 常量写入位置的偏移量
 		uint32_t constantWriteOffset;
+
+		/// @brief 描述符堆指针偏移量（用于修改根签名为着色器提供的资源）
+		uint64_t descPtrOffset;
+
+		/// @brief 描述符数量（用于修改根签名为着色器提供的资源）
+		uint32_t descCount;
+
+		/// @brief 重置标志（注意：重置范围得由 constantWriteOffset 和 numConstantValues 决定）
+		uint32_t resetFlags;
 	};
 
 	using SetVSConstantsCommand = SetShaderConstantsCommand<D3D12Core::ShaderType::VERTEX>;

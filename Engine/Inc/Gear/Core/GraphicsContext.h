@@ -42,7 +42,7 @@ namespace Gear::Core
 	CREATESAFETYPE(GraphicsContext);
 
 	/// <summary>
-	/// 注意：禁止将UAV用于只读用途，否则引擎可能会插入多余的UAV屏障
+	/// 注意：禁止将 UAV 用于只读用途，否则引擎会插入不必要的 UAV 屏障
 	/// </summary>
 	class GraphicsContext
 	{
@@ -286,6 +286,7 @@ namespace Gear::Core
 
 		std::vector<GraphicsCommand*> graphicsCommands;
 
+		//用于自动更新默认类型的索引表
 		std::vector<Resource::IndexTableDesc> usedDefaultIndexTableList;
 
 		//需要重排序常量设置指令和根常量缓冲设置指令，因为用户可能在任意位置调用 SetPipelineState，而 SetPipelineState 可能改变根签名
@@ -304,9 +305,7 @@ namespace Gear::Core
 
 		uint64_t vertexBufferViewsPtrOffset;
 
-		uint64_t pixelShaderResourceDescPtrOffset;
-
-		uint64_t nonPixelShaderResourceDescPtrOffset;
+		uint64_t shaderResourceDescsPtrOffsets[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
 		uint64_t renderTargetDescsPtrOffset;
 
@@ -449,24 +448,15 @@ namespace Gear::Core
 		}
 		else
 		{
-#ifdef _DEBUG
 			if (offset + N > D3D12Core::RootSignature::maxPerShaderConstants)
 			{
 				THROWLOG(LOGERROR() << "侦测到写入终止位置" << (offset + N - 1) << "超出临时缓冲区终止位置"
 				                    << (D3D12Core::RootSignature::maxPerShaderConstants - 1));
 			}
-#endif
 
 			for (uint32_t i = 0; i < N; i++)
 			{
-				if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-				{
-					graphicsCommandExecuter->pushPixelShaderResourceDesc(descs[i]);
-				}
-				else
-				{
-					graphicsCommandExecuter->pushNonPixelShaderResourceDesc(descs[i]);
-				}
+				graphicsCommandExecuter->pushShaderResourceDesc(ShaderType, descs[i], offset + i);
 
 				shaderConstants[shaderIndex][offset + i] = descs[i].resourceIndex;
 			}
@@ -482,7 +472,6 @@ namespace Gear::Core
 	                                         const void* const data,
 	                                         uint32_t& offset)
 	{
-#ifdef _DEBUG
 		if (numValues == 0)
 		{
 			THROWLOG(LOGERROR() << "不可写入" << 0 << "个常量");
@@ -492,7 +481,6 @@ namespace Gear::Core
 		{
 			THROWLOG(LOGERROR() << "传入的数据指针不能为 nullptr");
 		}
-#endif
 
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
@@ -514,14 +502,12 @@ namespace Gear::Core
 		}
 		else
 		{
-#ifdef _DEBUG
 			if (offset + numValues > D3D12Core::RootSignature::maxPerShaderConstants)
 			{
 				THROWLOG(LOGERROR() << "侦测到写入终止位置" << (offset + numValues - 1)
 				                    << "超出临时缓冲区终止位置"
 				                    << (D3D12Core::RootSignature::maxPerShaderConstants - 1));
 			}
-#endif
 
 			memcpy(shaderConstants[shaderIndex].data() + offset, data, numValues * sizeof(uint32_t));
 
@@ -549,6 +535,19 @@ namespace Gear::Core
 
 		const uint32_t constantWriteOffset = shaderConstantsStartOffsets[shaderIndex];
 
+		const uint64_t descPtrOffset = shaderResourceDescsPtrOffsets[shaderIndex];
+
+		const uint64_t descWriteLocation =
+			graphicsCommandExecuter->getShaderResourceDescsWriteLocation(ShaderType);
+
+		const uint32_t descCount = static_cast<uint32_t>(descWriteLocation - descPtrOffset);
+
+		shaderResourceDescsPtrOffsets[shaderIndex] = descWriteLocation;
+
+		//本批写入覆盖的槽位都要先失效
+		const uint32_t resetFlags =
+			static_cast<uint32_t>(((1ull << numConstantValues) - 1ull) << constantWriteOffset);
+
 		graphicsCommandExecuter->pushShaderConstants(ShaderType,
 		                                             shaderConstants[shaderIndex].data() +
 		                                                 shaderConstantsStartOffsets[shaderIndex],
@@ -561,7 +560,7 @@ namespace Gear::Core
 		{
 			auto* const command = SetVSConstantsCommand::acquire();
 
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
 
 			setRootParameterCommands.push(command);
 		}
@@ -569,7 +568,7 @@ namespace Gear::Core
 		{
 			auto* const command = SetHSConstantsCommand::acquire();
 
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
 
 			setRootParameterCommands.push(command);
 		}
@@ -577,7 +576,7 @@ namespace Gear::Core
 		{
 			auto* const command = SetDSConstantsCommand::acquire();
 
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
 
 			setRootParameterCommands.push(command);
 		}
@@ -585,7 +584,7 @@ namespace Gear::Core
 		{
 			auto* const command = SetGSConstantsCommand::acquire();
 
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
 
 			setRootParameterCommands.push(command);
 		}
@@ -593,7 +592,7 @@ namespace Gear::Core
 		{
 			auto* const command = SetPSConstantsCommand::acquire();
 
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
 
 			setRootParameterCommands.push(command);
 		}
@@ -601,7 +600,7 @@ namespace Gear::Core
 		{
 			auto* const command = SetCSConstantsCommand::acquire();
 
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
 
 			setRootParameterCommands.push(command);
 		}
@@ -609,7 +608,7 @@ namespace Gear::Core
 		{
 			auto* const command = SetASConstantsCommand::acquire();
 
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
 
 			setRootParameterCommands.push(command);
 		}
@@ -617,7 +616,7 @@ namespace Gear::Core
 		{
 			auto* const command = SetMSConstantsCommand::acquire();
 
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset);
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
 
 			setRootParameterCommands.push(command);
 		}
