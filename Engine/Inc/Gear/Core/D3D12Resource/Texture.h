@@ -5,6 +5,8 @@
 
 #include "D3D12ResourceBase.h"
 
+#include "ShaderBindingInfo.h"
+
 namespace Gear::Core::D3D12Resource
 {
 	CREATESAFETYPE(Texture);
@@ -57,6 +59,10 @@ namespace Gear::Core::D3D12Resource
 		uint32_t getMipLevels() const;
 
 		DXGI_FORMAT getFormat() const;
+
+		ShaderBindingInfo& getAllBindingInfo();
+
+		ShaderBindingInfo& getMipBindingInfo(const uint32_t mipSlice);
 
 		void setAllState(const uint32_t state);
 
@@ -117,6 +123,10 @@ namespace Gear::Core::D3D12Resource
 		UniquePtr<States> transitionState;
 
 		UniquePtr<States> pendingState;
+
+		UniquePtr<ShaderBindingInfo> allBindingInfo;
+
+		UniquePtr<ShaderBindingInfo[]> mipBindingInfos;
 	};
 }
 

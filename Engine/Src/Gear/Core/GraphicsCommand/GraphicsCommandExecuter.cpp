@@ -12,6 +12,8 @@
 
 namespace Gear::Core
 {
+	using ShaderBindingInfo = D3D12Resource::ShaderBindingInfo;
+
 	static constexpr D3D12_PRIMITIVE_TOPOLOGY_TYPE getPrimitiveTopologyType(
 		const D3D_PRIMITIVE_TOPOLOGY topology)
 	{
@@ -137,7 +139,7 @@ namespace Gear::Core
 
 			//因为一般同一时间只会使用一种管线状态且不论使用哪种新的管线状态都意味着新的开始
 			//因此图形与计算两侧登记的着色器资源都要失效
-			resetConstantResources();
+			resetRootResources();
 
 			if (!setGraphicsRootSignature(graphicsState->getRootSignature()))
 			{
@@ -166,7 +168,7 @@ namespace Gear::Core
 
 			//因为一般同一时间只会使用一种管线状态且不论使用哪种新的管线状态都意味着新的开始
 			//因此图形与计算两侧登记的着色器资源都要失效
-			resetConstantResources();
+			resetRootResources();
 
 			if (!setComputeRootSignature(computeState->getRootSignature()))
 			{
@@ -427,7 +429,7 @@ namespace Gear::Core
 		                      Utils::Math::divCeil(dispatchThreadCountZ, groupDimension.z));
 	}
 
-	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UAVClearDesc& desc,
+	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
 	                                                   const float values[4])
 	{
 		setResourceState(desc.transitionDesc);
@@ -446,7 +448,7 @@ namespace Gear::Core
 		commandList->flushResourceBarriers();
 	}
 
-	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UAVClearDesc& desc,
+	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
 	                                                   const uint32_t values[4])
 	{
 		setResourceState(desc.transitionDesc);
@@ -488,7 +490,7 @@ namespace Gear::Core
 
 		resetTrackedStates();
 
-		resetConstantResources();
+		resetRootResources();
 
 		renderTargetHandles.clear();
 
@@ -643,6 +645,89 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::resetRootParameterCache(RootParameterCache& cache)
 	{
 		cache.validMask = 0ull;
+	}
+
+	void GraphicsCommandExecuter::resetRootResources()
+	{
+		for (uint32_t shaderIndex = 0; shaderIndex < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT);
+		     shaderIndex++)
+		{
+			uint32_t mask = rootConstantResourceValid[shaderIndex];
+
+			while (mask)
+			{
+				const uint32_t slot = Utils::Math::bitScanForward(mask);
+
+				mask &= mask - 1u;
+
+				const Resource::ShaderResourceDesc::TransitionDesc& desc =
+					rootConstantResources[shaderIndex][slot];
+
+				if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
+				{
+					D3D12Resource::Texture* const texture = desc.textureDesc.texture;
+
+					//miplevel 为 1 时，texture 退化为只持有一个 allBindingInfo
+					if (texture->getMipLevels() > 1)
+					{
+						for (uint32_t mip = 0; mip < texture->getMipLevels(); mip++)
+						{
+							texture->getMipBindingInfo(mip).reset();
+						}
+					}
+
+					texture->getAllBindingInfo().reset();
+				}
+				else
+				{
+					D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+
+					if (buffer)
+					{
+						buffer->getBindingInfo().reset();
+					}
+
+					D3D12Resource::Buffer* const counterBuffer = desc.bufferDesc.counterBuffer;
+
+					if (counterBuffer)
+					{
+						counterBuffer->getBindingInfo().reset();
+					}
+				}
+			}
+
+			rootConstantResourceValid[shaderIndex] = 0u;
+
+			rootConstantUAVValid[shaderIndex] = 0u;
+		}
+
+		uint32_t constantBufferMask = rootConstantBufferResourceValid;
+
+		while (constantBufferMask)
+		{
+			const uint32_t shaderIndex = Utils::Math::bitScanForward(constantBufferMask);
+
+			constantBufferMask &= constantBufferMask - 1u;
+
+			D3D12Resource::Buffer* const buffer = rootConstantBufferResources[shaderIndex].buffer;
+
+			if (buffer)
+			{
+				buffer->getBindingInfo().reset();
+			}
+		}
+
+		rootConstantBufferResourceValid = 0u;
+
+		checkBindingInfos.clear();
+
+		dirtyBufferBindingInfos.clear();
+
+		dirtyTextureBindingInfos.clear();
+
+		bufferBindingInfos.clear();
+
+		textureBindingInfos.clear();
 	}
 
 	void GraphicsCommandExecuter::flushRenderTargetClearDescs()
@@ -806,14 +891,14 @@ namespace Gear::Core
 		commandList->trackAndSetResourceState(desc.buffer, D3D12_RESOURCE_STATE_INDEX_BUFFER);
 	}
 
-	void GraphicsCommandExecuter::setResourceState(const Resource::UAVClearDesc::TransitionDesc& desc)
+	void GraphicsCommandExecuter::setResourceState(const Resource::UnorderedAccessDesc::TransitionDesc& desc)
 	{
-		if (desc.type == Resource::UAVClearDesc::TransitionDesc::BUFFER)
+		if (desc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
 		{
 			commandList->trackAndSetResourceState(desc.bufferDesc.buffer,
 			                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 		}
-		else if (desc.type == Resource::UAVClearDesc::TransitionDesc::TEXTURE)
+		else if (desc.type == Resource::UnorderedAccessDesc::TransitionDesc::TEXTURE)
 		{
 			commandList->trackAndSetResourceState(
 				desc.textureDesc.texture, desc.textureDesc.mipSlice, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -870,7 +955,7 @@ namespace Gear::Core
 			switchGraphicsPipelineState = false;
 		}
 
-		rebindShaderResources<true>();
+		flushBindingInfos();
 
 		commandList->flushResourceBarriers();
 
@@ -890,21 +975,13 @@ namespace Gear::Core
 			THROWLOG(LOGERROR() << "dispatch 前必须设置计算管线状态");
 		}
 
-		rebindShaderResources<false>();
+		flushBindingInfos();
 
 		commandList->flushResourceBarriers();
 
 		flushRootConstantBufferDescs<false>();
 
 		flushIndexTableBindingList();
-	}
-
-	void GraphicsCommandExecuter::resetConstantResources()
-	{
-		for (uint32_t s = 0; s < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); s++)
-		{
-			constantResourceValid[s] = 0u;
-		}
 	}
 
 	void GraphicsCommandExecuter::resetGraphicsRootSignature()
@@ -989,6 +1066,569 @@ namespace Gear::Core
 			THROWLOG(LOGERROR() << "侦测到常量写入终止位置" << offset + numWrite - 1u << "越界" << shaderName
 			                    << "的常量写入终止位置最高为" << numShaderConstants - 1u);
 		}
+	}
+
+	void GraphicsCommandExecuter::bindRootConstantSlot(
+		const D3D12Core::ShaderType shaderType,
+		const uint32_t slot,
+		const Resource::ShaderResourceDesc::TransitionDesc& desc)
+	{
+		{
+			const uint32_t shaderIndex = static_cast<uint32_t>(shaderType);
+
+			rootConstantResources[shaderIndex][slot] = desc;
+
+			rootConstantResourceValid[shaderIndex] |= 1u << slot;
+
+			if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV)
+			{
+				rootConstantUAVValid[shaderIndex] |= 1u << slot;
+			}
+			else
+			{
+				rootConstantUAVValid[shaderIndex] &= ~(1u << slot);
+			}
+		}
+
+		if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::CBV)
+		{
+			const ShaderBindingInfo::Usage targetUsage = ShaderBindingInfo::Usage::CBV;
+
+			D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+
+			//作为 CBV 使用的话，buffer 有可能为 nullptr
+			if (buffer)
+			{
+				ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+				if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+				    bindingInfo.getCurrentUsage() != targetUsage)
+				{
+					unbindResourceFromCurrentUsage(&bindingInfo);
+				}
+
+				const bool enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+
+				if (enqueue)
+				{
+					bufferBindingInfos.push_back({ buffer, &bindingInfo });
+				}
+			}
+		}
+		else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::SRV)
+		{
+			const ShaderBindingInfo::Usage targetUsage = ShaderBindingInfo::Usage::SRV;
+
+			if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
+			{
+				D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+
+				//当 buffer 作为 SRV 被使用时，如果它有同伴，就意味着它要不是 buffer 要不就是 counter buffer，且两个 buffer 的当前用途都为 UAV
+				if (buffer->getPeer())
+				{
+					D3D12Resource::Buffer* const peerBuffer = buffer->getPeer();
+
+					ShaderBindingInfo& peerBindingInfo = peerBuffer->getBindingInfo();
+
+					//这里判断有点冗余，先保留这个判断语句
+					//如果使用者的当前用途为 UAV，那么得将其从已登记的着色器资源中移除
+					if (peerBindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    peerBindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&peerBindingInfo);
+					}
+
+					// 清除同伴关系
+					buffer->setPeer(nullptr);
+
+					peerBuffer->setPeer(nullptr);
+				}
+
+				ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+				if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+				    bindingInfo.getCurrentUsage() != targetUsage)
+				{
+					unbindResourceFromCurrentUsage(&bindingInfo);
+				}
+
+				const bool enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+
+				if (enqueue)
+				{
+					bufferBindingInfos.push_back({ buffer, &bindingInfo });
+				}
+			}
+			else if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
+			{
+				D3D12Resource::Texture* const texture = desc.textureDesc.texture;
+
+				const uint32_t targetMipslice = desc.textureDesc.mipSlice;
+
+				if (targetMipslice == D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS)
+				{
+					if (texture->getMipLevels() > 1)
+					{
+						for (uint32_t mipSlice = 0; mipSlice < texture->getMipLevels(); mipSlice++)
+						{
+							ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
+
+							if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+							    bindingInfo.getCurrentUsage() != targetUsage)
+							{
+								unbindResourceFromCurrentUsage(&bindingInfo);
+							}
+
+							const bool enqueue =
+								bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+
+							if (enqueue)
+							{
+								textureBindingInfos.push_back({ texture, mipSlice, &bindingInfo });
+							}
+						}
+					}
+
+					ShaderBindingInfo& bindingInfo = texture->getAllBindingInfo();
+
+					// miplevel 为 1 时，texture 会退化为只持有一个 allBindingInfo，因此这里需要有个分支处理这种情况
+					// miplelve 大于 1 时，分支内的逻辑不可达，因为全绑定信息在这种情况下的当前用法只能是 NONE 或者 SRV（targetUsage）
+					if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					const bool enqueue =
+						bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+
+					if (enqueue)
+					{
+						textureBindingInfos.push_back({ texture, targetMipslice, &bindingInfo });
+					}
+				}
+				else
+				{
+					ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(targetMipslice);
+
+					if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::SRV)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					const bool enqueue =
+						bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+
+					if (enqueue)
+					{
+						textureBindingInfos.push_back({ texture, targetMipslice, &bindingInfo });
+					}
+				}
+			}
+		}
+		else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV)
+		{
+			const ShaderBindingInfo::Usage targetUsage = ShaderBindingInfo::Usage::UAV;
+
+			if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
+			{
+				D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+
+				D3D12Resource::Buffer* const counterBuffer = desc.bufferDesc.counterBuffer;
+
+				{
+					ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+					if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					const bool enqueue =
+						bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+
+					if (enqueue)
+					{
+						bufferBindingInfos.push_back({ buffer, &bindingInfo });
+					}
+
+					if (counterBuffer)
+					{
+						counterBuffer->setPeer(buffer);
+					}
+				}
+
+				if (counterBuffer)
+				{
+					ShaderBindingInfo& bindingInfo = counterBuffer->getBindingInfo();
+
+					if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					const bool enqueue =
+						bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+
+					if (enqueue)
+					{
+						bufferBindingInfos.push_back({ counterBuffer, &bindingInfo });
+					}
+
+					buffer->setPeer(counterBuffer);
+				}
+			}
+			else if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
+			{
+				D3D12Resource::Texture* const texture = desc.textureDesc.texture;
+
+				if (texture->getMipLevels() > 1)
+				{
+					ShaderBindingInfo& bindingInfo = texture->getAllBindingInfo();
+
+					//当 texture 的 miplevel 大于 1 时，如果全绑定信息有当前的用法，那么它的用法一定为 SRV，且所有 mipslice 的当前用法也一定为 SRV
+					//因此先将所有 mip 从全绑定信息绑定的槽位上解绑，然后再解绑全绑定信息
+					if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						for (uint32_t shaderIndex = 0;
+						     shaderIndex < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT);
+						     shaderIndex++)
+						{
+							const uint32_t slotMask =
+								bindingInfo.getSlotMask(static_cast<D3D12Core::ShaderType>(shaderIndex));
+
+							for (uint32_t mip = 0; mip < texture->getMipLevels(); mip++)
+							{
+								ShaderBindingInfo& mipInfo = texture->getMipBindingInfo(mip);
+
+								const bool enqueue = mipInfo.unbindFromRootConstantSlotMask(
+									static_cast<D3D12Core::ShaderType>(shaderIndex), slotMask);
+
+								if (enqueue)
+								{
+									checkBindingInfos.push_back(&mipInfo);
+								}
+							}
+						}
+
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+				}
+
+				const uint32_t targetMipslice = desc.textureDesc.mipSlice;
+
+				ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(targetMipslice);
+
+				if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+				    bindingInfo.getCurrentUsage() != targetUsage)
+				{
+					unbindResourceFromCurrentUsage(&bindingInfo);
+				}
+
+				const bool enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+
+				if (enqueue)
+				{
+					textureBindingInfos.push_back({ texture, targetMipslice, &bindingInfo });
+				}
+			}
+		}
+	}
+
+	void GraphicsCommandExecuter::unbindFromRootConstantSlot(const D3D12Core::ShaderType shaderType,
+	                                                         const uint32_t slot)
+	{
+		const uint32_t shaderIndex = static_cast<uint32_t>(shaderType);
+
+		if (!(rootConstantResourceValid[shaderIndex] & (1u << slot)))
+		{
+			return;
+		}
+
+		const Resource::ShaderResourceDesc::TransitionDesc& oldDesc =
+			rootConstantResources[shaderIndex][slot];
+
+		if (oldDesc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
+		{
+			D3D12Resource::Texture* const texture = oldDesc.textureDesc.texture;
+
+			const uint32_t mipSlice = oldDesc.textureDesc.mipSlice;
+
+			if (mipSlice == D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS)
+			{
+				if (texture->getMipLevels() > 1)
+				{
+					for (uint32_t mip = 0; mip < texture->getMipLevels(); mip++)
+					{
+						ShaderBindingInfo& mipInfo = texture->getMipBindingInfo(mip);
+
+						if (mipInfo.unbindFromRootConstantSlot(shaderType, slot))
+						{
+							checkBindingInfos.push_back(&mipInfo);
+						}
+					}
+				}
+
+				ShaderBindingInfo& allInfo = texture->getAllBindingInfo();
+
+				if (allInfo.unbindFromRootConstantSlot(shaderType, slot))
+				{
+					checkBindingInfos.push_back(&allInfo);
+				}
+			}
+			else
+			{
+				ShaderBindingInfo& mipInfo = texture->getMipBindingInfo(mipSlice);
+
+				if (mipInfo.unbindFromRootConstantSlot(shaderType, slot))
+				{
+					checkBindingInfos.push_back(&mipInfo);
+				}
+			}
+		}
+		else
+		{
+			D3D12Resource::Buffer* const buffer = oldDesc.bufferDesc.buffer;
+
+			D3D12Resource::Buffer* const counterBuffer = oldDesc.bufferDesc.counterBuffer;
+
+			if (buffer)
+			{
+				ShaderBindingInfo& info = buffer->getBindingInfo();
+
+				if (info.unbindFromRootConstantSlot(shaderType, slot))
+				{
+					checkBindingInfos.push_back(&info);
+				}
+			}
+
+			if (counterBuffer)
+			{
+				ShaderBindingInfo& info = counterBuffer->getBindingInfo();
+
+				if (info.unbindFromRootConstantSlot(shaderType, slot))
+				{
+					checkBindingInfos.push_back(&info);
+				}
+			}
+		}
+
+		rootConstantResourceValid[shaderIndex] &= ~(1u << slot);
+
+		rootConstantUAVValid[shaderIndex] &= ~(1u << slot);
+	}
+
+	void GraphicsCommandExecuter::bindRootConstantBuffer(
+		const D3D12Core::ShaderType shaderType,
+		const Resource::ConstantBufferDesc::TransitionDesc& desc)
+	{
+		{
+			const uint32_t shaderIndex = static_cast<uint32_t>(shaderType);
+
+			rootConstantBufferResources[shaderIndex] = desc;
+
+			rootConstantBufferResourceValid |= 1u << shaderIndex;
+		}
+
+		D3D12Resource::Buffer* const buffer = desc.buffer;
+
+		if (buffer)
+		{
+			ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+			if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+			    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::CBV)
+			{
+				unbindResourceFromCurrentUsage(&bindingInfo);
+			}
+
+			const bool enqueue = bindingInfo.bindAsRootConstantBuffer(shaderType);
+
+			if (enqueue)
+			{
+				bufferBindingInfos.push_back({ buffer, &bindingInfo });
+			}
+		}
+	}
+
+	void GraphicsCommandExecuter::unbindRootConstantBuffer(const D3D12Core::ShaderType shaderType)
+	{
+		const uint32_t shaderIndex = static_cast<uint32_t>(shaderType);
+
+		if (!(rootConstantBufferResourceValid & (1u << shaderIndex)))
+		{
+			return;
+		}
+
+		Resource::ConstantBufferDesc::TransitionDesc& desc = rootConstantBufferResources[shaderIndex];
+
+		D3D12Resource::Buffer* const buffer = desc.buffer;
+
+		if (buffer)
+		{
+			ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+			const bool enqueue = bindingInfo.unbindFromRootConstantBuffer(shaderType);
+
+			if (enqueue)
+			{
+				checkBindingInfos.push_back(&bindingInfo);
+			}
+		}
+
+		rootConstantBufferResourceValid &= ~(1u << shaderIndex);
+	}
+
+	void GraphicsCommandExecuter::unbindResourceFromCurrentUsage(ShaderBindingInfo* const bindingInfo)
+	{
+		const ShaderBindingInfo::Usage currentUsage = bindingInfo->getCurrentUsage();
+
+		if (currentUsage == ShaderBindingInfo::Usage::CBV ||
+		    bindingInfo->getCurrentUsage() == ShaderBindingInfo::Usage::SRV ||
+		    bindingInfo->getCurrentUsage() == ShaderBindingInfo::Usage::UAV)
+		{
+			for (uint32_t shaderIndex = 0;
+			     shaderIndex < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT);
+			     shaderIndex++)
+			{
+				const uint32_t mask =
+					bindingInfo->unbindFromRootConstant(static_cast<D3D12Core::ShaderType>(shaderIndex));
+
+				rootConstantResourceValid[shaderIndex] &= ~mask;
+
+				rootConstantUAVValid[shaderIndex] &= ~mask;
+			}
+
+			//用法如果为 CBV，那么也可能绑定在着色器的根常量缓冲槽位上
+			if (bindingInfo->getCurrentUsage() == ShaderBindingInfo::Usage::CBV)
+			{
+				const uint8_t mask = bindingInfo->unbindFromRootConstantBuffer();
+
+				//~00001010 = 11110101
+				rootConstantBufferResourceValid &= ~mask;
+			}
+		}
+
+		bindingInfo->resetCurrentUsage();
+	}
+
+	void GraphicsCommandExecuter::insertUAVBarriers()
+	{
+		//暴力扫 UAV Mask 就行，列表难维护，需要添加、删除、顺序遍历
+		for (uint32_t shaderIndex = 0; shaderIndex < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT);
+		     shaderIndex++)
+		{
+			uint32_t mask = rootConstantUAVValid[shaderIndex];
+
+			while (mask)
+			{
+				const uint32_t slot = Utils::Math::bitScanForward(mask);
+
+				mask &= mask - 1u;
+
+				const Resource::ShaderResourceDesc::TransitionDesc& desc =
+					rootConstantResources[shaderIndex][slot];
+
+				if (desc.state != Resource::ShaderResourceDesc::TransitionDesc::UAV)
+				{
+					continue;
+				}
+
+				if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
+				{
+					commandList->trackAndSetResourceState(desc.bufferDesc.buffer,
+					                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+
+					commandList->trackAndSetResourceState(desc.bufferDesc.counterBuffer,
+					                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				}
+				else
+				{
+					commandList->trackAndSetResourceState(desc.textureDesc.texture,
+					                                      desc.textureDesc.mipSlice,
+					                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				}
+			}
+		}
+	}
+
+	void GraphicsCommandExecuter::flushBindingInfos()
+	{
+		if (checkBindingInfos.size())
+		{
+			for (const auto& binding : checkBindingInfos)
+			{
+				binding->checkAnyBinding();
+			}
+
+			checkBindingInfos.clear();
+		}
+
+		if (dirtyBufferBindingInfos.size())
+		{
+			for (const auto& binding : dirtyBufferBindingInfos)
+			{
+				const uint32_t targetState = binding.bindingInfo->getRebindState();
+
+				if (targetState != D3D12Resource::D3D12_RESOURCE_STATE_UNKNOWN)
+				{
+					commandList->trackAndSetResourceState(binding.buffer, targetState);
+				}
+			}
+
+			dirtyBufferBindingInfos.clear();
+		}
+
+		if (dirtyTextureBindingInfos.size())
+		{
+			for (const auto& binding : dirtyTextureBindingInfos)
+			{
+				const uint32_t targetState = binding.bindingInfo->getRebindState();
+
+				if (targetState != D3D12Resource::D3D12_RESOURCE_STATE_UNKNOWN)
+				{
+					commandList->trackAndSetResourceState(binding.texture, binding.mipslice, targetState);
+				}
+			}
+
+			dirtyTextureBindingInfos.clear();
+		}
+
+		if (bufferBindingInfos.size())
+		{
+			for (const auto& binding : bufferBindingInfos)
+			{
+				const uint32_t targetState = binding.bindingInfo->updateAndGetState();
+
+				if (targetState != D3D12Resource::D3D12_RESOURCE_STATE_UNKNOWN)
+				{
+					commandList->trackAndSetResourceState(binding.buffer, targetState);
+				}
+			}
+
+			bufferBindingInfos.clear();
+		}
+
+		if (textureBindingInfos.size())
+		{
+			for (const auto& binding : textureBindingInfos)
+			{
+				const uint32_t targetState = binding.bindingInfo->updateAndGetState();
+
+				if (targetState != D3D12Resource::D3D12_RESOURCE_STATE_UNKNOWN)
+				{
+					commandList->trackAndSetResourceState(binding.texture, binding.mipslice, targetState);
+				}
+			}
+
+			textureBindingInfos.clear();
+		}
+
+		insertUAVBarriers();
 	}
 
 	void GraphicsCommandExecuter::DepthStencilClearDesc::setHandle(

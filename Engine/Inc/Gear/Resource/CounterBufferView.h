@@ -25,7 +25,7 @@ namespace Gear::Resource
 
 		ShaderResourceDesc getUAVIndex();
 
-		UAVClearDesc getUAVClearDesc();
+		UnorderedAccessDesc getUAV();
 
 		D3D12Resource::Buffer* getBuffer() const;
 

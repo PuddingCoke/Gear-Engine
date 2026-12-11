@@ -18,7 +18,9 @@ namespace Gear::Core::D3D12Resource
 		globalState(makeShared<uint32_t>(initialState)),
 		internalState(initialState),
 		transitionState(D3D12_RESOURCE_STATE_UNKNOWN),
-		pendingState(D3D12_RESOURCE_STATE_UNKNOWN)
+		pendingState(D3D12_RESOURCE_STATE_UNKNOWN),
+		shaderBindingInfo(),
+		peer(nullptr)
 	{
 	}
 
@@ -29,7 +31,9 @@ namespace Gear::Core::D3D12Resource
 		globalState(makeShared<uint32_t>(initialState)),
 		internalState(initialState),
 		transitionState(D3D12_RESOURCE_STATE_UNKNOWN),
-		pendingState(D3D12_RESOURCE_STATE_UNKNOWN)
+		pendingState(D3D12_RESOURCE_STATE_UNKNOWN),
+		shaderBindingInfo(),
+		peer(nullptr)
 	{
 		const D3D12_RESOURCE_DESC desc = buffer->GetDesc();
 
@@ -42,7 +46,9 @@ namespace Gear::Core::D3D12Resource
 		globalState(buff.globalState),
 		internalState(D3D12_RESOURCE_STATE_UNKNOWN),
 		transitionState(D3D12_RESOURCE_STATE_UNKNOWN),
-		pendingState(D3D12_RESOURCE_STATE_UNKNOWN)
+		pendingState(D3D12_RESOURCE_STATE_UNKNOWN),
+		shaderBindingInfo(),
+		peer(nullptr)
 	{
 		buff.resetInternalState();
 	}
@@ -142,5 +148,20 @@ namespace Gear::Core::D3D12Resource
 	uint64_t Buffer::getSize() const
 	{
 		return size;
+	}
+
+	ShaderBindingInfo& Buffer::getBindingInfo()
+	{
+		return shaderBindingInfo;
+	}
+
+	Buffer* Buffer::getPeer() const
+	{
+		return peer;
+	}
+
+	void Buffer::setPeer(Buffer* const peerParam)
+	{
+		peer = peerParam;
 	}
 }

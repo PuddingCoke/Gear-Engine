@@ -14,7 +14,7 @@ namespace Gear::Core
 	{
 	public:
 
-		void set(const Resource::UAVClearDesc& descParam, const void* const dataParam)
+		void set(const Resource::UnorderedAccessDesc& descParam, const void* const dataParam)
 		{
 			desc = descParam;
 
@@ -42,7 +42,7 @@ namespace Gear::Core
 
 	private:
 
-		Resource::UAVClearDesc desc;
+		Resource::UnorderedAccessDesc desc;
 
 		union
 		{

@@ -5,6 +5,8 @@
 
 #include "D3D12ResourceBase.h"
 
+#include "ShaderBindingInfo.h"
+
 namespace Gear::Core::D3D12Resource
 {
 	CREATESAFETYPE(Buffer);
@@ -47,7 +49,16 @@ namespace Gear::Core::D3D12Resource
 
 		uint64_t getSize() const;
 
+		ShaderBindingInfo& getBindingInfo();
+
+		Buffer* getPeer() const;
+
+		void setPeer(Buffer* const peerParam);
+
 	private:
+
+		//两个缓冲可能同时绑定在同一个槽位上，因此每个缓冲得记住它的同伴是谁，来方便解绑
+		Buffer* peer;
 
 		uint64_t size;
 
@@ -58,6 +69,8 @@ namespace Gear::Core::D3D12Resource
 		uint32_t transitionState;
 
 		uint32_t pendingState;
+		
+		ShaderBindingInfo shaderBindingInfo;
 	};
 }
 

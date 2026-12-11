@@ -22,13 +22,13 @@ namespace Gear::Resource
 
 		RenderTargetDesc getRTVMip(const uint32_t mipSlice) const;
 
+		UnorderedAccessDesc getUAVMip(const uint32_t mipSlice) const;
+
 		ShaderResourceDesc getUAVMipIndex(const uint32_t mipSlice) const;
 
 		ShaderResourceDesc getAllSRVIndex() const;
 
 		ShaderResourceDesc getSRVMipIndex(const uint32_t mipSlice) const;
-
-		UAVClearDesc getUAVMipClearDesc(const uint32_t mipSlice) const;
 
 		DirectX::XMUINT2 get2Dimension(const uint32_t mipSlice = 0u) const;
 

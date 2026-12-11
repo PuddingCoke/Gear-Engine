@@ -15,6 +15,11 @@ namespace Gear::Resource
 		return write()->getRTVMip(mipSlice);
 	}
 
+	UnorderedAccessDesc SwapTexture::getUAVMip(const uint32_t mipSlice) const
+	{
+		return write()->getUAVMip(mipSlice);
+	}
+
 	ShaderResourceDesc SwapTexture::getUAVMipIndex(const uint32_t mipSlice) const
 	{
 		return write()->getUAVMipIndex(mipSlice);
@@ -28,11 +33,6 @@ namespace Gear::Resource
 	ShaderResourceDesc SwapTexture::getSRVMipIndex(const uint32_t mipSlice) const
 	{
 		return read()->getSRVMipIndex(mipSlice);
-	}
-
-	UAVClearDesc SwapTexture::getUAVMipClearDesc(const uint32_t mipSlice) const
-	{
-		return write()->getUAVMipClearDesc(mipSlice);
 	}
 
 	DirectX::XMUINT2 SwapTexture::get2Dimension(const uint32_t mipSlice) const

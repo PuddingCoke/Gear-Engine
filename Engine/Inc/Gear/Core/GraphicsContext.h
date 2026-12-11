@@ -215,10 +215,10 @@ namespace Gear::Core
 		void setViewportSimple(const DirectX::XMUINT2 dimension);
 
 		//清理UAV
-		void clearUnorderedAccess(const Resource::UAVClearDesc& desc, const float values[4]);
+		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const float values[4]);
 
 		//清理UAV
-		void clearUnorderedAccess(const Resource::UAVClearDesc& desc, const uint32_t values[4]);
+		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const uint32_t values[4]);
 
 		//绘制实例
 		void draw(const uint32_t vertexCountPerInstance,

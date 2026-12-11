@@ -39,7 +39,7 @@ namespace Gear::Resource
 
 		ShaderResourceDesc getUAVIndex();
 
-		UAVClearDesc getUAVClearDesc();
+		UnorderedAccessDesc getUAV();
 
 		CounterBufferView* getCounterBuffer() const;
 

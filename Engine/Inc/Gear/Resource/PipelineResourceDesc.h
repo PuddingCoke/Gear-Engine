@@ -137,7 +137,7 @@ namespace Gear::Resource
 		D3D12_INDEX_BUFFER_VIEW ibv;
 	};
 
-	struct UAVClearDesc
+	struct UnorderedAccessDesc
 	{
 		struct TransitionDesc
 		{
@@ -147,21 +147,21 @@ namespace Gear::Resource
 				TEXTURE
 			} type;
 
-			struct TextureClearDesc
+			struct TextureTransitionDesc
 			{
 				Core::D3D12Resource::Texture* texture;
 				uint32_t mipSlice;
 			};
 
-			struct BufferClearDesc
+			struct BufferTransitionDesc
 			{
 				Core::D3D12Resource::Buffer* buffer;
 			};
 
 			union
 			{
-				TextureClearDesc textureDesc;
-				BufferClearDesc bufferDesc;
+				TextureTransitionDesc textureDesc;
+				BufferTransitionDesc bufferDesc;
 			};
 		} transitionDesc;
 

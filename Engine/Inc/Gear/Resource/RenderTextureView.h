@@ -43,7 +43,7 @@ namespace Gear::Resource
 
 		RenderTargetDesc getRTVMip(const uint32_t mipSlice);
 
-		UAVClearDesc getUAVMipClearDesc(const uint32_t mipSlice);
+		UnorderedAccessDesc getUAVMip(const uint32_t mipSlice);
 
 		D3D12Resource::Texture* getTexture() const;
 

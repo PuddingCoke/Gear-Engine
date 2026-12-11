@@ -24,8 +24,6 @@ public:
 		Graphics::setGamma(1.2f);
 
 		effect->setIntensity(0.45f);
-
-		indexTable = ResourceManager::createDefaultIndexTable({ originTexture->getUAVMipIndex(0) });
 	}
 
 	~MyRenderTask()
@@ -98,12 +96,12 @@ protected:
 		context->setPipelineState(*computeState);
 
 		SETCONSTS({
+			context->setCSConstants({ originTexture->getUAVMipIndex(0) }, co);
+
 			context->setCSConstants(param, co);
 
 			context->setCSConstants(accParam, co);
 		});
-
-		context->setCSConstantBuffer(*indexTable);
 
 		context->dispatchDim(Graphics::getWidth(), Graphics::getHeight(), 1);
 
@@ -126,7 +124,6 @@ private:
 	{
 		DirectX::XMFLOAT2 location = { 0.f, 0.f };
 		float scale = { 0.f };
-		float padding0;
 		const DirectX::XMFLOAT2 texelSize = { 1.f / static_cast<float>(Graphics::getWidth()),
 			                                  1.f / static_cast<float>(Graphics::getHeight()) };
 		float lerpFactor = 0.f;
@@ -146,6 +143,4 @@ private:
 	} accParam;
 
 	BloomEffectPtr effect;
-
-	DefaultIndexTablePtr indexTable;
 };

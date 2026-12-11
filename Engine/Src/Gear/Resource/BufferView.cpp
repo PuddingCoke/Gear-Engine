@@ -239,13 +239,15 @@ namespace Gear::Resource
 		return desc;
 	}
 
-	UAVClearDesc BufferView::getUAVClearDesc()
+	UnorderedAccessDesc BufferView::getUAV()
 	{
-		const UAVClearDesc desc = { .transitionDesc = { .type = UAVClearDesc::TransitionDesc::BUFFER,
-			                                            .bufferDesc = { .buffer = buffer.get() } },
-			                        .viewGPUHandle = viewGPUHandle,
-			                        .viewCPUHandle = viewCPUHandle,
-			                        .resource = buffer->getResource() };
+		const UnorderedAccessDesc desc = {
+			.transitionDesc = { .type = UnorderedAccessDesc::TransitionDesc::BUFFER,
+			                    .bufferDesc = { .buffer = buffer.get() } },
+			.viewGPUHandle = viewGPUHandle,
+			.viewCPUHandle = viewCPUHandle,
+			.resource = buffer->getResource()
+		};
 
 		return desc;
 	}

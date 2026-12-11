@@ -124,10 +124,10 @@ namespace Gear::Core
 		                 const uint32_t dispatchThreadCountZ);
 
 		//清理UAV
-		void clearUnorderedAccess(const Resource::UAVClearDesc& desc, const float values[4]);
+		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const float values[4]);
 
 		//清理UAV
-		void clearUnorderedAccess(const Resource::UAVClearDesc& desc, const uint32_t values[4]);
+		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const uint32_t values[4]);
 
 		void begin();
 
@@ -251,15 +251,8 @@ namespace Gear::Core
 		template<bool IsGraphicsRootSignature>
 		void flushRootConstantBufferDescs();
 
-		//在每次draw/dispatch前把根常量数组当前提供的资源重新转换到正确的状态
-		template<bool IsGraphicsRootSignature>
-		void rebindShaderResources();
-
-		template<D3D12Core::ShaderType ShaderType>
-		void rebindConstantResources();
-
-		//清空所有着色器阶段登记的根常量资源
-		void resetConstantResources();
+		//清空所有着色器阶段登记的根资源
+		void resetRootResources();
 
 		void flushRenderTargetClearDescs();
 
@@ -286,7 +279,7 @@ namespace Gear::Core
 
 		void setResourceState(const Resource::IndexBufferDesc::TransitionDesc& desc);
 
-		void setResourceState(const Resource::UAVClearDesc::TransitionDesc& desc);
+		void setResourceState(const Resource::UnorderedAccessDesc::TransitionDesc& desc);
 
 		void setResourceState(const Resource::ConstantBufferDesc::TransitionDesc& desc);
 
@@ -305,6 +298,23 @@ namespace Gear::Core
 		void constantsWriteCheck(const D3D12Core::ShaderType shaderType,
 		                         const uint32_t numWrite,
 		                         const uint32_t offset) const;
+
+		void bindRootConstantSlot(const D3D12Core::ShaderType shaderType,
+		                          const uint32_t slot,
+		                          const Resource::ShaderResourceDesc::TransitionDesc& desc);
+
+		void unbindFromRootConstantSlot(const D3D12Core::ShaderType shaderType, const uint32_t slot);
+
+		void bindRootConstantBuffer(const D3D12Core::ShaderType shaderType,
+		                            const Resource::ConstantBufferDesc::TransitionDesc& desc);
+
+		void unbindRootConstantBuffer(const D3D12Core::ShaderType shaderType);
+
+		void unbindResourceFromCurrentUsage(D3D12Resource::ShaderBindingInfo* const bindingInfo);
+
+		void insertUAVBarriers();
+
+		void flushBindingInfos();
 
 		D3D12_VIEWPORT vp;
 
@@ -373,14 +383,6 @@ namespace Gear::Core
 		std::vector<std::pair<Resource::ShaderResourceDesc::TransitionDesc, uint32_t>>
 			shaderResourceDescs[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
-		//记录每个着色器阶段的根常量数组中当前提供资源的位置
-		//根签名切换时整张表会被清空，因此不需要随每帧清空
-		Resource::ShaderResourceDesc::TransitionDesc constantResources[static_cast<uint32_t>(
-			D3D12Core::ShaderType::TYPECOUNT)][D3D12Core::RootSignature::maxPerShaderConstants] = {};
-
-		//记录每个着色器阶段的根常量数组中当前提供资源的槽位，每一位对应一个槽位
-		uint32_t constantResourceValid[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
-
 		//按 SetRenderTargets 调用顺序缓存一帧需要设置的渲染目标
 		std::vector<Resource::RenderTargetDesc::TransitionDesc> renderTargetDescs;
 
@@ -389,6 +391,52 @@ namespace Gear::Core
 
 		//存储每 draw / dispatch call 需要绑定的索引表
 		std::vector<Resource::IndexTableDesc> indexTableBindingList;
+
+		struct TextureBindingInfo
+		{
+			D3D12Resource::Texture* texture;
+
+			uint32_t mipslice;
+
+			D3D12Resource::ShaderBindingInfo* bindingInfo;
+		};
+
+		struct BufferBindingInfo
+		{
+			D3D12Resource::Buffer* buffer;
+
+			D3D12Resource::ShaderBindingInfo* bindingInfo;
+		};
+
+		//需要检查是否还有绑定的 ShaderBindingInfo
+		std::vector<D3D12Resource::ShaderBindingInfo*> checkBindingInfos;
+
+		std::vector<TextureBindingInfo> dirtyTextureBindingInfos;
+
+		std::vector<BufferBindingInfo> dirtyBufferBindingInfos;
+
+		std::vector<TextureBindingInfo> textureBindingInfos;
+
+		std::vector<BufferBindingInfo> bufferBindingInfos;
+
+		//以下成员用于描述当前的着色器资源布局
+
+		//根常量可以被用来提供资源
+		Resource::ShaderResourceDesc::TransitionDesc rootConstantResources[static_cast<uint32_t>(
+			D3D12Core::ShaderType::TYPECOUNT)][D3D12Core::RootSignature::maxPerShaderConstants] = {};
+
+		//记录每个着色器阶段的根常量数组中当前提供资源的槽位
+		uint32_t rootConstantResourceValid[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
+
+		//记录每个着色器阶段的根常量数组中当前为UAV资源的槽位
+		uint32_t rootConstantUAVValid[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
+
+		//根常量缓冲可以被用来提供资源
+		Resource::ConstantBufferDesc::TransitionDesc
+			rootConstantBufferResources[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
+
+		//记录每个着色器阶段的根常量缓冲是否被使用
+		uint8_t rootConstantBufferResourceValid = 0u;
 	};
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -453,28 +501,33 @@ namespace Gear::Core
 			                                      constantWriteOffset);
 		}
 
-		//valid 00001111
-		//reset 10101100 ~reset 01010011
-		//00000011
-		//重置标志先取反再与
-		constantResourceValid[shaderIndex] &= ~resetFlags;
+		uint32_t resetMask = resetFlags;
 
-		//再根据设置的Descs来登记有效位置
+		while (resetMask)
+		{
+			const uint32_t slot = Utils::Math::bitScanForward(resetMask);
+
+			unbindFromRootConstantSlot(ShaderType, slot);
+
+			resetMask &= resetMask - 1u;
+		}
+
 		for (uint32_t i = 0; i < descCount; i++)
 		{
 			const std::pair<Resource::ShaderResourceDesc::TransitionDesc, uint32_t>& desc =
 				shaderResourceDescs[shaderIndex][descPtrOffset + i];
 
-			constantResources[shaderIndex][desc.second] = desc.first;
-
-			constantResourceValid[shaderIndex] |= (1u << desc.second);
+			bindRootConstantSlot(ShaderType, desc.second, desc.first);
 		}
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
 	void GraphicsCommandExecuter::setConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
-		setResourceState(constantBuffer.transitionDesc);
+		//同一着色器阶段的根常量缓冲槽位可能已经被别的缓冲占用，先解绑
+		unbindRootConstantBuffer(ShaderType);
+
+		bindRootConstantBuffer(ShaderType, constantBuffer.transitionDesc);
 
 		uint32_t rootParameterIndex = 0;
 
@@ -649,57 +702,6 @@ namespace Gear::Core
 			}
 
 			computeRootConstantBufferDescs.push({ rootParameterIndex, gpuAddress });
-		}
-	}
-
-	template<D3D12Core::ShaderType ShaderType>
-	void GraphicsCommandExecuter::rebindConstantResources()
-	{
-		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
-
-		constexpr D3D12_RESOURCE_STATES targetSRVState = (ShaderType == D3D12Core::ShaderType::PIXEL) ?
-		                                                     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE :
-		                                                     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-
-		//00110011
-		uint32_t mask = constantResourceValid[shaderIndex];
-
-		while (mask)
-		{
-			const uint32_t i = Utils::Math::bitScanForward(mask);
-
-			setResourceState(constantResources[shaderIndex][i], targetSRVState);
-
-			//0011 0011 & 0011 0010 = 0011 0010
-			//0011 0010 & 0011 0001 = 0011 0000 
-			//0011 0000 & 0010 1111 = 0010 0000
-			//0010 0000 & 0001 1111 = 0000 0000 循环4次
-			mask &= mask - 1u;
-		}
-	}
-
-	template<bool IsGraphicsRootSignature>
-	void GraphicsCommandExecuter::rebindShaderResources()
-	{
-		if constexpr (IsGraphicsRootSignature)
-		{
-			rebindConstantResources<D3D12Core::ShaderType::VERTEX>();
-
-			rebindConstantResources<D3D12Core::ShaderType::HULL>();
-
-			rebindConstantResources<D3D12Core::ShaderType::DOMAIN>();
-
-			rebindConstantResources<D3D12Core::ShaderType::GEOMETRY>();
-
-			rebindConstantResources<D3D12Core::ShaderType::PIXEL>();
-
-			rebindConstantResources<D3D12Core::ShaderType::AMPLIFICATION>();
-
-			rebindConstantResources<D3D12Core::ShaderType::MESH>();
-		}
-		else
-		{
-			rebindConstantResources<D3D12Core::ShaderType::COMPUTE>();
 		}
 	}
 

@@ -37,7 +37,9 @@ namespace Gear::Core::D3D12Resource
 		globalState(makeShared<States>(initialState, mipLevels)),
 		internalState(makeUnique<States>(initialState, mipLevels)),
 		transitionState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels)),
-		pendingState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels))
+		pendingState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels)),
+		allBindingInfo(makeUnique<ShaderBindingInfo>()),
+		mipBindingInfos(makeUnique<ShaderBindingInfo[]>(mipLevels))
 	{
 	}
 
@@ -58,6 +60,8 @@ namespace Gear::Core::D3D12Resource
 		internalState = makeUnique<States>(initialState, mipLevels);
 		transitionState = makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels);
 		pendingState = makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels);
+		allBindingInfo = makeUnique<ShaderBindingInfo>();
+		mipBindingInfos = makeUnique<ShaderBindingInfo[]>(mipLevels);
 	}
 
 	Texture::Texture(Texture& tex) :
@@ -71,7 +75,9 @@ namespace Gear::Core::D3D12Resource
 		globalState(tex.globalState),
 		internalState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels)),
 		transitionState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels)),
-		pendingState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels))
+		pendingState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels)),
+		allBindingInfo(makeUnique<ShaderBindingInfo>()),
+		mipBindingInfos(makeUnique<ShaderBindingInfo[]>(mipLevels))
 	{
 		tex.resetInternalState();
 	}
@@ -585,6 +591,29 @@ namespace Gear::Core::D3D12Resource
 	DXGI_FORMAT Texture::getFormat() const
 	{
 		return format;
+	}
+
+	ShaderBindingInfo& Texture::getAllBindingInfo()
+	{
+		return *allBindingInfo;
+	}
+
+	ShaderBindingInfo& Texture::getMipBindingInfo(const uint32_t mipSlice)
+	{
+#ifdef _DEBUG
+		if (mipSlice >= mipLevels)
+		{
+			THROWLOG(LOGERROR() << "mipSlice为" << mipSlice << "的纹理子资源不存在，纹理只有" << mipLevels
+			                    << "个mipLevel！");
+		}
+#endif
+
+		if (mipLevels == 1)
+		{
+			return *allBindingInfo;
+		}
+
+		return mipBindingInfos[mipSlice];
 	}
 
 	void Texture::setAllState(const uint32_t state)

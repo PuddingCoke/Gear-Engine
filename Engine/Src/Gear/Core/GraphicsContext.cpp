@@ -344,7 +344,7 @@ namespace Gear::Core
 		setScissorRect(0, 0, static_cast<int32_t>(dimension.x), static_cast<int32_t>(dimension.y));
 	}
 
-	void GraphicsContext::clearUnorderedAccess(const Resource::UAVClearDesc& desc, const float values[4])
+	void GraphicsContext::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const float values[4])
 	{
 		auto* const command = ClearUnorderedAccessFloatCommand::acquire();
 
@@ -353,7 +353,7 @@ namespace Gear::Core
 		pushGraphicsCommand(command);
 	}
 
-	void GraphicsContext::clearUnorderedAccess(const Resource::UAVClearDesc& desc, const uint32_t values[4])
+	void GraphicsContext::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const uint32_t values[4])
 	{
 		auto* const command = ClearUnorderedAccessUintCommand::acquire();
 

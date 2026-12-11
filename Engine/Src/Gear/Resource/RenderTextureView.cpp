@@ -326,14 +326,15 @@ namespace Gear::Resource
 		return desc;
 	}
 
-	UAVClearDesc RenderTextureView::getUAVMipClearDesc(const uint32_t mipSlice)
+	UnorderedAccessDesc RenderTextureView::getUAVMip(const uint32_t mipSlice)
 	{
-		const UAVClearDesc desc = { .transitionDesc = { .type = UAVClearDesc::TransitionDesc::TEXTURE,
-			                                            .textureDesc = { .texture = texture.get(),
-			                                                             .mipSlice = mipSlice } },
-			                        .viewGPUHandle = viewGPUHandles[mipSlice],
-			                        .viewCPUHandle = viewCPUHandles[mipSlice],
-			                        .resource = texture->getResource() };
+		const UnorderedAccessDesc desc = {
+			.transitionDesc = { .type = UnorderedAccessDesc::TransitionDesc::TEXTURE,
+			                    .textureDesc = { .texture = texture.get(), .mipSlice = mipSlice } },
+			.viewGPUHandle = viewGPUHandles[mipSlice],
+			.viewCPUHandle = viewCPUHandles[mipSlice],
+			.resource = texture->getResource()
+		};
 
 		return desc;
 	}

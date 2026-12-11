@@ -28,9 +28,9 @@ namespace Gear::Resource
 		return write()->getUAVIndex();
 	}
 
-	UAVClearDesc SwapBuffer::getUAVClearDesc() const
+	UnorderedAccessDesc SwapBuffer::getUAV() const
 	{
-		return write()->getUAVClearDesc();
+		return write()->getUAV();
 	}
 
 	SwapBuffer::operator VertexBufferDesc() const

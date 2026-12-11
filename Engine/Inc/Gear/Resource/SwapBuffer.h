@@ -28,7 +28,7 @@ namespace Gear::Resource
 
 		ShaderResourceDesc getUAVIndex() const;
 
-		UAVClearDesc getUAVClearDesc() const;
+		UnorderedAccessDesc getUAV() const;
 
 		operator VertexBufferDesc() const;
 

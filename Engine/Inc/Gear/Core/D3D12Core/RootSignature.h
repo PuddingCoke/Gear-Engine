@@ -102,6 +102,8 @@ namespace Gear::Core::D3D12Core
 
 		ComPtr<ID3D12RootSignature> rootSignature;
 	};
+
+	static_assert(static_cast<uint32_t>(RootSignature::maxPerShaderConstants) == 32u, "每个着色器的最大根常量数量应该为 32");
 }
 
 #endif // !_GEAR_CORE_D3D12CORE_ROOTSIGNATURE_H_
