@@ -144,16 +144,8 @@ namespace Gear::Core
 			if (!setGraphicsRootSignature(graphicsState->getRootSignature()))
 			{
 				//根签名没变，但新 pass 不应该继承上一条 pass 绑定的根常量缓冲
-				//这里也许没必要解绑，但是也许会有意外情况，就先这么处理了
-				for (uint32_t i = 0; i < 64; i++)
-				{
-					if ((graphicsRootParameterCache.validMask & (1ull << i)) != 0ull)
-					{
-						commandList->setGraphicsRootConstantBuffer(i, 0ull);
-					}
-				}
-
-				resetRootParameterCache(graphicsRootParameterCache);
+				//先记录这些根参数，draw 前用户确实没重设才置 0
+				pendingResetGraphicsRootCBVMask |= graphicsRootParameterCache.validMask;
 			}
 		}
 	}
@@ -173,16 +165,8 @@ namespace Gear::Core
 			if (!setComputeRootSignature(computeState->getRootSignature()))
 			{
 				//根签名没变，但新 pass 不应该继承上一条 pass 绑定的根常量缓冲
-				//这里也许没必要解绑，但是也许会有意外情况，就先这么处理了
-				for (uint32_t i = 0; i < 64; i++)
-				{
-					if ((computeRootParameterCache.validMask & (1ull << i)) != 0ull)
-					{
-						commandList->setComputeRootConstantBuffer(i, 0ull);
-					}
-				}
-
-				resetRootParameterCache(computeRootParameterCache);
+				//先记录这些根参数，dispatch 前用户确实没重设才置 0
+				pendingResetComputeRootCBVMask |= computeRootParameterCache.validMask;
 			}
 
 			setPipelineState(computeState->getPipelineState());
@@ -642,11 +626,6 @@ namespace Gear::Core
 		}
 	}
 
-	void GraphicsCommandExecuter::resetRootParameterCache(RootParameterCache& cache)
-	{
-		cache.validMask = 0ull;
-	}
-
 	void GraphicsCommandExecuter::resetRootResources()
 	{
 		for (uint32_t shaderIndex = 0; shaderIndex < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT);
@@ -684,6 +663,16 @@ namespace Gear::Core
 
 					if (buffer)
 					{
+						D3D12Resource::Buffer* const peerBuffer = buffer->getPeer();
+
+						//所有登记都要作废了，同伴关系也得解除，否则会残留到下一次绑定
+						if (peerBuffer)
+						{
+							peerBuffer->setPeer(nullptr);
+
+							buffer->setPeer(nullptr);
+						}
+
 						buffer->getBindingInfo().reset();
 					}
 
@@ -691,6 +680,16 @@ namespace Gear::Core
 
 					if (counterBuffer)
 					{
+						D3D12Resource::Buffer* const peerBuffer = counterBuffer->getPeer();
+
+						//如果 buffer 和 counterBuffer 互为同伴，上面已经解除过了，这里的 getPeer() 会返回 nullptr
+						if (peerBuffer)
+						{
+							peerBuffer->setPeer(nullptr);
+
+							counterBuffer->setPeer(nullptr);
+						}
+
 						counterBuffer->getBindingInfo().reset();
 					}
 				}
@@ -775,7 +774,7 @@ namespace Gear::Core
 		commandList->setGraphicsRootSignature(rootSignature->get());
 
 		//根签名改变了，之前设置的所有根参数全部失效
-		resetRootParameterCache(graphicsRootParameterCache);
+		resetRootParameterCache<true>();
 
 		commandList->setGraphicsRootConstantBuffer(
 			D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
@@ -796,7 +795,7 @@ namespace Gear::Core
 		commandList->setComputeRootSignature(rootSignature->get());
 
 		//根签名改变了，之前设置的所有根参数全部失效
-		resetRootParameterCache(computeRootParameterCache);
+		resetRootParameterCache<false>();
 
 		commandList->setComputeRootConstantBuffer(
 			D3D12Core::RootSignature::getEngineGlobalConstantBufferParameterIndex(),
@@ -988,7 +987,7 @@ namespace Gear::Core
 	{
 		graphicsRootSignature = nullptr;
 
-		resetRootParameterCache(graphicsRootParameterCache);
+		resetRootParameterCache<true>();
 	}
 
 	void GraphicsCommandExecuter::resetPrimitiveTopology()
@@ -1002,7 +1001,7 @@ namespace Gear::Core
 	{
 		computeRootSignature = nullptr;
 
-		resetRootParameterCache(computeRootParameterCache);
+		resetRootParameterCache<false>();
 	}
 
 	void GraphicsCommandExecuter::constantsWriteCheck(const D3D12Core::ShaderType shaderType,
@@ -1099,6 +1098,26 @@ namespace Gear::Core
 			//作为 CBV 使用的话，buffer 有可能为 nullptr
 			if (buffer)
 			{
+				if (buffer->getPeer())
+				{
+					D3D12Resource::Buffer* const peerBuffer = buffer->getPeer();
+
+					ShaderBindingInfo& peerBindingInfo = peerBuffer->getBindingInfo();
+
+					//这里判断有点冗余，先保留这个判断语句
+					//如果使用者的当前用途为 UAV，那么得将其从已登记的着色器资源中移除
+					if (peerBindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    peerBindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&peerBindingInfo);
+					}
+
+					// 清除同伴关系
+					buffer->setPeer(nullptr);
+
+					peerBuffer->setPeer(nullptr);
+				}
+
 				ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
 
 				if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&

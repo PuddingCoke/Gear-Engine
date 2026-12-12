@@ -242,7 +242,8 @@ namespace Gear::Core
 		void setRootConstantBuffer(const uint32_t rootParameterIndex,
 		                           const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress);
 
-		void resetRootParameterCache(RootParameterCache& cache);
+		template<bool IsGraphicsRootSignature>
+		void resetRootParameterCache();
 
 		template<bool IsGraphicsRootSignature>
 		void pushRootConstantBufferDesc(const uint32_t rootParameterIndex,
@@ -335,6 +336,12 @@ namespace Gear::Core
 		RootParameterCache graphicsRootParameterCache;
 
 		RootParameterCache computeRootParameterCache;
+
+		//根签名没变但切换了管线状态时，上一条 pass 设置过的根常量缓冲不应被新 pass 继承
+		//这里记录这些根参数，如果用户在 draw / dispatch 前确实没重新设置，才真正置 0
+		uint64_t pendingResetGraphicsRootCBVMask = 0ull;
+
+		uint64_t pendingResetComputeRootCBVMask = 0ull;
 
 		//以下是用于每次draw call或dispatch call的临时资源
 
@@ -652,6 +659,17 @@ namespace Gear::Core
 
 		const uint64_t bit = 1ull << rootParameterIndex;
 
+		//用户重新设置了该根参数，不需要在 draw / dispatch 前置 0
+		//注意放在幂等检查之前：即使地址没变、API 调用被跳过，也算用户重设过
+		if constexpr (IsGraphicsRootSignature)
+		{
+			pendingResetGraphicsRootCBVMask &= ~bit;
+		}
+		else
+		{
+			pendingResetComputeRootCBVMask &= ~bit;
+		}
+
 		if ((cache.validMask & bit) != 0ull && cache.values[rootParameterIndex] == gpuAddress)
 		{
 			return;
@@ -669,6 +687,25 @@ namespace Gear::Core
 		cache.values[rootParameterIndex] = gpuAddress;
 
 		cache.validMask |= bit;
+	}
+
+	template<bool IsGraphicsRootSignature>
+	void GraphicsCommandExecuter::resetRootParameterCache()
+	{
+		if constexpr (IsGraphicsRootSignature)
+		{
+			graphicsRootParameterCache.validMask = 0ull;
+
+			//重置根参数缓存时，记录的待重置的根常量缓冲也需要重置
+			pendingResetGraphicsRootCBVMask = 0ull;
+		}
+		else
+		{
+			computeRootParameterCache.validMask = 0ull;
+
+			//重置根参数缓存时，记录的待重置的根常量缓冲也需要重置
+			pendingResetComputeRootCBVMask = 0ull;
+		}
 	}
 
 	template<bool IsGraphicsRootSignature>
@@ -722,6 +759,20 @@ namespace Gear::Core
 			}
 
 			graphicsRootConstantBufferDescs.clear();
+
+			//剩下的位说明用户在 draw 前没有重新设置这些根常量缓冲，此时才真正置 0
+			while (pendingResetGraphicsRootCBVMask)
+			{
+				const uint32_t rootParameterIndex =
+					Utils::Math::bitScanForward(pendingResetGraphicsRootCBVMask);
+
+				pendingResetGraphicsRootCBVMask &= pendingResetGraphicsRootCBVMask - 1ull;
+
+				commandList->setGraphicsRootConstantBuffer(rootParameterIndex, 0ull);
+
+				//置 0 后缓存必须同步失效，否则下次设置相同地址时会被误判为重复调用而跳过
+				graphicsRootParameterCache.validMask &= ~(1ull << rootParameterIndex);
+			}
 		}
 		else
 		{
@@ -736,6 +787,20 @@ namespace Gear::Core
 			}
 
 			computeRootConstantBufferDescs.clear();
+
+			//剩下的位说明用户在 dispatch 前没有重新设置这些根常量缓冲，此时才真正置 0
+			while (pendingResetComputeRootCBVMask)
+			{
+				const uint32_t rootParameterIndex =
+					Utils::Math::bitScanForward(pendingResetComputeRootCBVMask);
+
+				pendingResetComputeRootCBVMask &= pendingResetComputeRootCBVMask - 1ull;
+
+				commandList->setComputeRootConstantBuffer(rootParameterIndex, 0ull);
+
+				//置 0 后缓存必须同步失效，否则下次设置相同地址时会被误判为重复调用而跳过
+				computeRootParameterCache.validMask &= ~(1ull << rootParameterIndex);
+			}
 		}
 	}
 
