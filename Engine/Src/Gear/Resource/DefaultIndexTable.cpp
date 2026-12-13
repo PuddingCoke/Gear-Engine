@@ -31,17 +31,9 @@ namespace Gear::Resource
 		return cbuffer->getGPUAddress();
 	}
 
-	IndexTableDesc DefaultIndexTable::getIndexTableDesc()
+	IBufferUpdater* DefaultIndexTable::getBufferUpdater()
 	{
-		const IndexTableDesc indexTableDesc = {
-			.transitionDesc = { .cbufferTransitionDesc = { .buffer = getBuffer() },
-			                    .resourceTransitionDescs = transitionDescs.data(),
-			                    .numResourceTransitionDescs = transitionDescs.getSizePtr(),
-			                    .uavDescMask = &uavDescMask },
-			.gpuAddress = getGPUAddress(),
-			.updater = this };
-
-		return indexTableDesc;
+		return this;
 	}
 
 	BufferUpdateDesc DefaultIndexTable::consumeUpdate()

@@ -483,10 +483,10 @@ namespace Gear::Core
 	{
 		graphicsCommandExecuter->begin();
 
-		if (usedDefaultIndexTableList.size())
+		if (indexTableUpdateList.size())
 		{
 			THROWLOG(LOGERROR()
-			         << "侦测到" << COLORIZEVAR(usedDefaultIndexTableList)
+			         << "侦测到" << COLORIZEVAR(indexTableUpdateList)
 			         << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？");
 		}
 
@@ -539,9 +539,9 @@ namespace Gear::Core
 	void GraphicsContext::end()
 	{
 		// 处理默认索引表更新
-		if (usedDefaultIndexTableList.size())
+		if (indexTableUpdateList.size())
 		{
-			for (const Resource::IndexTableDesc& indexTableDesc : usedDefaultIndexTableList)
+			for (const Resource::IndexTableDesc& indexTableDesc : indexTableUpdateList)
 			{
 				if (indexTableDesc.updater->getNeedUpdate())
 				{
@@ -557,7 +557,7 @@ namespace Gear::Core
 				indexTableDesc.updater->setInCheckedList(false);
 			}
 
-			usedDefaultIndexTableList.clear();
+			indexTableUpdateList.clear();
 		}
 
 		//执行所有命令

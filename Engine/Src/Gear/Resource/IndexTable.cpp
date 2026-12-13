@@ -13,12 +13,13 @@ namespace Gear::Resource
 	IndexTableDesc IndexTable::getIndexTableDesc()
 	{
 		const IndexTableDesc indexTableDesc = {
-			.transitionDesc = { .cbufferTransitionDesc = { .buffer = getBuffer() },
+			.transitionDesc = { .cbufferTransitionDesc = { .resource = this, .buffer = getBuffer() },
 			                    .resourceTransitionDescs = transitionDescs.data(),
 			                    .numResourceTransitionDescs = transitionDescs.getSizePtr(),
 			                    .uavDescMask = &uavDescMask },
 			.gpuAddress = getGPUAddress(),
-			.updater = nullptr };
+			.updater = getBufferUpdater()
+		};
 
 		return indexTableDesc;
 	}
@@ -41,5 +42,10 @@ namespace Gear::Resource
 	uint64_t IndexTable::getUAVDescMask() const
 	{
 		return uavDescMask;
+	}
+
+	IBufferUpdater* IndexTable::getBufferUpdater()
+	{
+		return nullptr;
 	}
 }

@@ -9,6 +9,11 @@
 
 #include <cstdint>
 
+namespace Gear::Resource
+{
+    class ResourceBase;
+}
+
 namespace Gear::Core::D3D12Resource
 {
 	class Buffer;
@@ -176,17 +181,21 @@ namespace Gear::Resource
 	{
 		struct TransitionDesc
 		{
+			// buffer 有时候会是 nullptr
+			// 去重得通过 ResourceBase* 来判断
+			const ResourceBase* resource;
+
 			Core::D3D12Resource::Buffer* buffer;
 		} transitionDesc;
 
 		D3D12_GPU_VIRTUAL_ADDRESS gpuAddress;
 	};
 
-	class IIndexTableUpdater
+	class IBufferUpdater
 	{
 	public:
 
-		virtual ~IIndexTableUpdater() = default;
+		virtual ~IBufferUpdater() = default;
 
 		virtual bool getNeedUpdate() const = 0;
 
@@ -214,7 +223,7 @@ namespace Gear::Resource
 		D3D12_GPU_VIRTUAL_ADDRESS gpuAddress;
 
 		//仅被 GraphicsContext 使用
-		IIndexTableUpdater* updater;
+		IBufferUpdater* updater;
 	};
 }
 

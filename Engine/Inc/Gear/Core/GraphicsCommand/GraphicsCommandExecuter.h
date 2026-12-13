@@ -529,9 +529,25 @@ namespace Gear::Core
 		const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress)
 	{
 		//同一着色器阶段的根常量缓冲槽位可能已经被别的缓冲占用，先解绑
-		unbindRootConstantBuffer(ShaderType);
+		//但如果这次要绑的仍是同一个缓冲，就跳过解绑与重新登记，避免每帧抖动
+		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
-		bindRootConstantBuffer(ShaderType, constantBuffer);
+		bool needRebind = true;
+
+		if ((rootConstantBufferResourceValid & (1u << shaderIndex)) != 0u)
+		{
+			const Resource::ConstantBufferDesc::TransitionDesc& current =
+				rootConstantBufferResources[shaderIndex].cbufferTransitionDesc;
+
+			needRebind = current.resource != constantBuffer.resource;
+		}
+
+		if (needRebind)
+		{
+			unbindRootConstantBuffer(ShaderType);
+
+			bindRootConstantBuffer(ShaderType, constantBuffer);
+		}
 
 		uint32_t rootParameterIndex = 0;
 
@@ -584,9 +600,23 @@ namespace Gear::Core
 		const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress)
 	{
 		//同一着色器阶段的根常量缓冲槽位可能已经被别的缓冲占用，先解绑
-		unbindRootConstantBuffer(ShaderType);
+		//但如果这次要绑的仍是同一张索引表，就跳过解绑与重新登记，避免每帧抖动
+		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
-		bindRootConstantBuffer(ShaderType, indexTable);
+		bool needRebind = true;
+
+		if ((rootConstantBufferResourceValid & (1u << shaderIndex)) != 0u)
+		{
+			needRebind = rootConstantBufferResources[shaderIndex].cbufferTransitionDesc.resource !=
+			             indexTable.cbufferTransitionDesc.resource;
+		}
+
+		if (needRebind)
+		{
+			unbindRootConstantBuffer(ShaderType);
+
+			bindRootConstantBuffer(ShaderType, indexTable);
+		}
 
 		uint32_t rootParameterIndex = 0;
 

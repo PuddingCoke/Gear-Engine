@@ -12,7 +12,7 @@ namespace Gear::Resource
 	CREATESAFETYPE(DefaultIndexTable);
 
 	//由用户指定是否需要更新，影子数据保存着索引表的权威内容
-	class DefaultIndexTable : public IndexTable, public IIndexTableUpdater
+	class DefaultIndexTable : public IndexTable, public IBufferUpdater
 	{
 	public:
 
@@ -31,8 +31,6 @@ namespace Gear::Resource
 
 		void setInCheckedList(const bool value) override;
 
-		IndexTableDesc getIndexTableDesc() override;
-
 		BufferUpdateDesc consumeUpdate() override;
 
 		//更新资源描述，是否需要刷新缓冲区由 needUpdate 决定
@@ -42,6 +40,10 @@ namespace Gear::Resource
 		Core::D3D12Resource::Buffer* getBuffer() const override;
 
 		D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const override;
+
+	protected:
+
+		IBufferUpdater* getBufferUpdater() override;
 
 	private:
 

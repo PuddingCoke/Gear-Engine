@@ -52,8 +52,9 @@ namespace Gear::Resource
 
 	ConstantBufferDesc ImmutableCBuffer::getConstantBufferDesc() const
 	{
-		const ConstantBufferDesc constantBufferDesc = { .transitionDesc = { .buffer = buffer.get() },
-			                                            .gpuAddress = gpuAddress };
+		const ConstantBufferDesc constantBufferDesc = {
+			.transitionDesc = { .resource = this, .buffer = buffer.get() },
+			.gpuAddress = gpuAddress };
 
 		return constantBufferDesc;
 	}

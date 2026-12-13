@@ -39,7 +39,7 @@ namespace Gear::Resource
 
 		virtual D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const = 0;
 
-		virtual IndexTableDesc getIndexTableDesc();
+		IndexTableDesc getIndexTableDesc();
 
 		operator IndexTableDesc();
 
@@ -53,6 +53,8 @@ namespace Gear::Resource
 	protected:
 
 		IndexTable();
+
+		virtual IBufferUpdater* getBufferUpdater();
 
 		//校验索引表中是否有重复索引的子资源
 		template<size_t N>
