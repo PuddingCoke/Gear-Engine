@@ -22,7 +22,8 @@ namespace Gear
 
 			void execute(GraphicsCommandExecuter& executer) override
 			{
-				executer.setConstantBuffer<ShaderType>(indexTableDesc);
+				executer.setConstantBuffer<ShaderType>(indexTableDesc.transitionDesc,
+				                                       indexTableDesc.gpuAddress);
 			}
 
 		private:

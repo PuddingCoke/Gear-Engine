@@ -2,10 +2,7 @@
 
 namespace Gear::Resource
 {
-	IndexTable::IndexTable() :
-		bindingState{ .binding = IndexTableBindingState::Binding::NONE,
-		              .inBindingList = false,
-		              .inCheckedList = false }
+	IndexTable::IndexTable()
 	{
 	}
 
@@ -15,13 +12,13 @@ namespace Gear::Resource
 
 	IndexTableDesc IndexTable::getIndexTableDesc()
 	{
-		const IndexTableDesc indexTableDesc = { .constantBufferDesc = { .transitionDesc = { .buffer =
-			                                                                                    getBuffer() },
-			                                                            .gpuAddress = getGPUAddress() },
-			                                    .transitionDescs = transitionDescs.data(),
-			                                    .numTransitionDescs = transitionDescs.getSizePtr(),
-			                                    .bindingState = &bindingState,
-			                                    .updater = nullptr };
+		const IndexTableDesc indexTableDesc = {
+			.transitionDesc = { .cbufferTransitionDesc = { .buffer = getBuffer() },
+			                    .resourceTransitionDescs = transitionDescs.data(),
+			                    .numResourceTransitionDescs = transitionDescs.getSizePtr(),
+			                    .uavDescMask = &uavDescMask },
+			.gpuAddress = getGPUAddress(),
+			.updater = nullptr };
 
 		return indexTableDesc;
 	}
@@ -39,5 +36,10 @@ namespace Gear::Resource
 	uint64_t IndexTable::getNumTransitionDescs() const
 	{
 		return transitionDescs.size();
+	}
+
+	uint64_t IndexTable::getUAVDescMask() const
+	{
+		return uavDescMask;
 	}
 }

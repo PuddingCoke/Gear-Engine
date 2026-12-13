@@ -698,9 +698,9 @@ namespace Gear::Core
 	template<D3D12Core::ShaderType ShaderType>
 	void GraphicsContext::setShaderConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
-		if (indexTable.updater && !indexTable.bindingState->inCheckedList)
+		if (indexTable.updater && !indexTable.updater->getInCheckedList())
 		{
-			indexTable.bindingState->inCheckedList = true;
+			indexTable.updater->setInCheckedList(true);
 
 			usedDefaultIndexTableList.push_back(indexTable);
 		}

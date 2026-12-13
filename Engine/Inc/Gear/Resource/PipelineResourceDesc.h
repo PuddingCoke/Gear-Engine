@@ -190,36 +190,30 @@ namespace Gear::Resource
 
 		virtual bool getNeedUpdate() const = 0;
 
+		virtual bool getInCheckedList() const = 0;
+
+		virtual void setInCheckedList(const bool value) = 0;
+
 		virtual BufferUpdateDesc consumeUpdate() = 0;
-	};
-
-	struct IndexTableBindingState
-	{
-		enum class Binding
-		{
-			NONE,
-			PIXEL,
-			NONPIXEL,
-			ALL,
-		};
-
-		Binding binding = Binding::NONE;
-
-		bool inBindingList = false;
-
-		bool inCheckedList = false;
 	};
 
 	struct IndexTableDesc
 	{
-		ConstantBufferDesc constantBufferDesc;
+		struct TransitionDesc
+		{
+			ConstantBufferDesc::TransitionDesc cbufferTransitionDesc;
 
-		const ShaderResourceDesc::TransitionDesc* transitionDescs;
+			const ShaderResourceDesc::TransitionDesc* resourceTransitionDescs;
 
-		const size_t* numTransitionDescs;
+			const size_t* numResourceTransitionDescs;
 
-		IndexTableBindingState* bindingState;
+			const uint64_t* uavDescMask;
 
+		} transitionDesc;
+
+		D3D12_GPU_VIRTUAL_ADDRESS gpuAddress;
+
+		//仅被 GraphicsContext 使用
 		IIndexTableUpdater* updater;
 	};
 }

@@ -11,6 +11,16 @@ namespace Gear::Resource
 		return needUpdate;
 	}
 
+	bool DefaultIndexTable::getInCheckedList() const
+	{
+		return inCheckedList;
+	}
+
+	void DefaultIndexTable::setInCheckedList(const bool value)
+	{
+		inCheckedList = value;
+	}
+
 	Core::D3D12Resource::Buffer* DefaultIndexTable::getBuffer() const
 	{
 		return cbuffer->getBuffer();
@@ -23,13 +33,13 @@ namespace Gear::Resource
 
 	IndexTableDesc DefaultIndexTable::getIndexTableDesc()
 	{
-		const IndexTableDesc indexTableDesc = { .constantBufferDesc = { .transitionDesc = { .buffer =
-			                                                                                    getBuffer() },
-			                                                            .gpuAddress = getGPUAddress() },
-			                                    .transitionDescs = transitionDescs.data(),
-			                                    .numTransitionDescs = transitionDescs.getSizePtr(),
-			                                    .bindingState = &bindingState,
-			                                    .updater = this };
+		const IndexTableDesc indexTableDesc = {
+			.transitionDesc = { .cbufferTransitionDesc = { .buffer = getBuffer() },
+			                    .resourceTransitionDescs = transitionDescs.data(),
+			                    .numResourceTransitionDescs = transitionDescs.getSizePtr(),
+			                    .uavDescMask = &uavDescMask },
+			.gpuAddress = getGPUAddress(),
+			.updater = this };
 
 		return indexTableDesc;
 	}

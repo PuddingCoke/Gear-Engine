@@ -130,14 +130,15 @@ namespace Gear::Utils::Math
 
 	//无法找到时返回UINT32_MAX
 	template<typename T>
-		requires std::is_same_v<T, uint32_t> || std::is_same_v<T, uint64_t>
+		requires std::is_same_v<T, uint8_t> || std::is_same_v<T, uint16_t> ||
+		         std::is_same_v<T, uint32_t> || std::is_same_v<T, uint64_t>
 	constexpr uint32_t bitScanForward(const T value)
 	{
-		if constexpr (std::is_same_v<T, uint32_t>)
+		if constexpr (std::is_same_v<T, uint64_t>)
 		{
 			unsigned long index;
 
-			if (!_BitScanForward(&index, value))
+			if (!_BitScanForward64(&index, value))
 			{
 				return UINT32_MAX;
 			}
@@ -146,9 +147,10 @@ namespace Gear::Utils::Math
 		}
 		else
 		{
+			//uint8_t 与 uint16_t 会隐式提升到 uint32_t
 			unsigned long index;
 
-			if (!_BitScanForward64(&index, value))
+			if (!_BitScanForward(&index, static_cast<uint32_t>(value)))
 			{
 				return UINT32_MAX;
 			}

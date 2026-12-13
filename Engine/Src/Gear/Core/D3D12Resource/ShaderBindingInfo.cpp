@@ -76,6 +76,27 @@ namespace Gear::Core::D3D12Resource
 		return false;
 	}
 
+	bool ShaderBindingInfo::unbindFromIndexTable(const D3D12Core::ShaderType shaderType)
+	{
+		const uint32_t shaderIndex = static_cast<uint32_t>(shaderType);
+
+		if (!indexTableMask)
+		{
+			return false;
+		}
+
+		indexTableMask &= ~(1u << shaderIndex);
+
+		if (!indexTableMask && !inCheckList)
+		{
+			inCheckList = true;
+
+			return true;
+		}
+
+		return false;
+	}
+
 	bool ShaderBindingInfo::setTargetUsage(const Usage usage)
 	{
 		if (usage == Usage::NONE)
@@ -168,6 +189,42 @@ namespace Gear::Core::D3D12Resource
 		return false;
 	}
 
+	bool ShaderBindingInfo::bindAsIndexTableResource(const D3D12Core::ShaderType shaderType,
+	                                                 const Usage usage)
+	{
+		if (usage != Usage::CBV && usage != Usage::SRV && usage != Usage::UAV)
+		{
+			THROWLOG(LOGERROR() << "当资源作为索引表资源时，用法只能是CBV、SRV或UAV");
+		}
+
+		if (currentUsage != usage && currentUsage != Usage::NONE)
+		{
+			THROWLOG(LOGERROR() << "切换资源的用途前，必须先解除当前用途");
+		}
+
+		const uint32_t shaderIndex = static_cast<uint32_t>(shaderType);
+
+		const uint8_t bit = 1u << shaderIndex;
+
+		if (!(indexTableMask & bit))
+		{
+			bool enqueue = setTargetUsage(usage);
+
+			indexTableMask |= bit;
+
+			if (currentUsage == Usage::SRV && usage == Usage::SRV && !inBindList)
+			{
+				inBindList = true;
+
+				enqueue = true;
+			}
+
+			return enqueue;
+		}
+
+		return false;
+	}
+
 	void ShaderBindingInfo::checkAnyBinding()
 	{
 		inCheckList = false;
@@ -231,6 +288,8 @@ namespace Gear::Core::D3D12Resource
 
 		constantBufferMask = 0u;
 
+		indexTableMask = 0u;
+
 		inCheckList = false;
 
 		inBindList = false;
@@ -241,6 +300,11 @@ namespace Gear::Core::D3D12Resource
 	uint32_t ShaderBindingInfo::getSlotMask(const D3D12Core::ShaderType shaderType) const
 	{
 		return slotMask[static_cast<uint32_t>(shaderType)];
+	}
+
+	uint8_t ShaderBindingInfo::getIndexTableMask() const
+	{
+		return indexTableMask;
 	}
 
 	ShaderBindingInfo::Usage ShaderBindingInfo::getCurrentUsage() const
@@ -260,7 +324,7 @@ namespace Gear::Core::D3D12Resource
 
 	bool ShaderBindingInfo::hasAnyBinding() const
 	{
-		if (constantBufferMask != 0u)
+		if (constantBufferMask != 0u || indexTableMask != 0u)
 		{
 			return true;
 		}
@@ -284,7 +348,8 @@ namespace Gear::Core::D3D12Resource
 		//SRV 的状态取决于被 PIXEL 还是非 PIXEL 着色器使用
 		if (currentUsage == Usage::SRV)
 		{
-			if (slotMask[static_cast<uint32_t>(D3D12Core::ShaderType::PIXEL)] != 0u)
+			if (slotMask[static_cast<uint32_t>(D3D12Core::ShaderType::PIXEL)] != 0u ||
+			    (indexTableMask & (1u << static_cast<uint32_t>(D3D12Core::ShaderType::PIXEL))) != 0u)
 			{
 				state |= D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 			}
@@ -298,7 +363,8 @@ namespace Gear::Core::D3D12Resource
 				slotMask[static_cast<uint32_t>(D3D12Core::ShaderType::AMPLIFICATION)] |
 				slotMask[static_cast<uint32_t>(D3D12Core::ShaderType::MESH)];
 
-			if (nonPixelSlots != 0u)
+			if (nonPixelSlots != 0u ||
+			    (indexTableMask & ~(1u << static_cast<uint32_t>(D3D12Core::ShaderType::PIXEL))) != 0u)
 			{
 				state |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 			}

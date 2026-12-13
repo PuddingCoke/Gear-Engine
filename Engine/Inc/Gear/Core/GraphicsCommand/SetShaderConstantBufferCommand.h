@@ -19,7 +19,8 @@ namespace Gear::Core
 
 		void execute(GraphicsCommandExecuter& executer) override
 		{
-			executer.setConstantBuffer<ShaderType>(constantBufferDesc);
+			executer.setConstantBuffer<ShaderType>(constantBufferDesc.transitionDesc,
+			                                       constantBufferDesc.gpuAddress);
 		}
 
 	private:

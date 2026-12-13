@@ -99,10 +99,12 @@ namespace Gear::Core
 		                        const uint32_t resetFlags);
 
 		template<D3D12Core::ShaderType ShaderType>
-		void setConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
+		void setConstantBuffer(const Resource::ConstantBufferDesc::TransitionDesc& constantBuffer,
+		                       const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress);
 
 		template<D3D12Core::ShaderType ShaderType>
-		void setConstantBuffer(const Resource::IndexTableDesc& indexTable);
+		void setConstantBuffer(const Resource::IndexTableDesc::TransitionDesc& indexTable,
+		                       const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress);
 
 		void draw(const uint32_t vertexCountPerInstance,
 		          const uint32_t instanceCount,
@@ -269,9 +271,6 @@ namespace Gear::Core
 
 		const D3D12Core::RootSignature* getComputeRootSignature() const;
 
-		void setResourceState(const Resource::ShaderResourceDesc::TransitionDesc& desc,
-		                      const uint32_t targetSRVState);
-
 		void setResourceState(const Resource::RenderTargetDesc::TransitionDesc& desc);
 
 		void setResourceState(const Resource::DepthStencilDesc::TransitionDesc& desc);
@@ -281,10 +280,6 @@ namespace Gear::Core
 		void setResourceState(const Resource::IndexBufferDesc::TransitionDesc& desc);
 
 		void setResourceState(const Resource::UnorderedAccessDesc::TransitionDesc& desc);
-
-		void setResourceState(const Resource::ConstantBufferDesc::TransitionDesc& desc);
-
-		void flushIndexTableBindingList();
 
 		void prepareDrawCallResources();
 
@@ -308,6 +303,9 @@ namespace Gear::Core
 
 		void bindRootConstantBuffer(const D3D12Core::ShaderType shaderType,
 		                            const Resource::ConstantBufferDesc::TransitionDesc& desc);
+
+		void bindRootConstantBuffer(const D3D12Core::ShaderType shaderType,
+		                            const Resource::IndexTableDesc::TransitionDesc& desc);
 
 		void unbindRootConstantBuffer(const D3D12Core::ShaderType shaderType);
 
@@ -396,9 +394,6 @@ namespace Gear::Core
 		//按 SetVertexBuffers 调用顺序缓存一帧需要设置的顶点缓冲
 		std::vector<Resource::VertexBufferDesc::TransitionDesc> vertexBufferDescs;
 
-		//存储每 draw / dispatch call 需要绑定的索引表
-		std::vector<Resource::IndexTableDesc> indexTableBindingList;
-
 		struct TextureBindingInfo
 		{
 			D3D12Resource::Texture* texture;
@@ -439,7 +434,7 @@ namespace Gear::Core
 		uint32_t rootConstantUAVValid[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
 
 		//根常量缓冲可以被用来提供资源
-		Resource::ConstantBufferDesc::TransitionDesc
+		Resource::IndexTableDesc::TransitionDesc
 			rootConstantBufferResources[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
 
 		//记录每个着色器阶段的根常量缓冲是否被使用
@@ -529,12 +524,14 @@ namespace Gear::Core
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
-	void GraphicsCommandExecuter::setConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
+	void GraphicsCommandExecuter::setConstantBuffer(
+		const Resource::ConstantBufferDesc::TransitionDesc& constantBuffer,
+		const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress)
 	{
 		//同一着色器阶段的根常量缓冲槽位可能已经被别的缓冲占用，先解绑
 		unbindRootConstantBuffer(ShaderType);
 
-		bindRootConstantBuffer(ShaderType, constantBuffer.transitionDesc);
+		bindRootConstantBuffer(ShaderType, constantBuffer);
 
 		uint32_t rootParameterIndex = 0;
 
@@ -573,81 +570,67 @@ namespace Gear::Core
 
 		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
-			pushRootConstantBufferDesc<false>(rootParameterIndex, constantBuffer.gpuAddress);
+			pushRootConstantBufferDesc<false>(rootParameterIndex, gpuAddress);
 		}
 		else
 		{
-			pushRootConstantBufferDesc<true>(rootParameterIndex, constantBuffer.gpuAddress);
+			pushRootConstantBufferDesc<true>(rootParameterIndex, gpuAddress);
 		}
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
-	void GraphicsCommandExecuter::setConstantBuffer(const Resource::IndexTableDesc& indexTable)
+	void GraphicsCommandExecuter::setConstantBuffer(
+		const Resource::IndexTableDesc::TransitionDesc& indexTable,
+		const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress)
 	{
-		const Resource::IndexTableBindingState::Binding bindingState = indexTable.bindingState->binding;
+		//同一着色器阶段的根常量缓冲槽位可能已经被别的缓冲占用，先解绑
+		unbindRootConstantBuffer(ShaderType);
 
-		//转换 IndexTable 索引的资源的资源状态
-		if (bindingState != Resource::IndexTableBindingState::Binding::ALL)
+		bindRootConstantBuffer(ShaderType, indexTable);
+
+		uint32_t rootParameterIndex = 0;
+
+		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
-			if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-			{
-				if (bindingState != Resource::IndexTableBindingState::Binding::PIXEL)
-				{
-					if (bindingState == Resource::IndexTableBindingState::Binding::NONE)
-					{
-						indexTable.bindingState->binding = Resource::IndexTableBindingState::Binding::PIXEL;
-					}
-					else if (bindingState == Resource::IndexTableBindingState::Binding::NONPIXEL)
-					{
-						indexTable.bindingState->binding = Resource::IndexTableBindingState::Binding::ALL;
-					}
-
-					const Resource::ShaderResourceDesc::TransitionDesc* const transitionDescs =
-						indexTable.transitionDescs;
-
-					const uint64_t numTransitionDescs = *indexTable.numTransitionDescs;
-
-					for (uint64_t i = 0; i < numTransitionDescs; i++)
-					{
-						setResourceState(transitionDescs[i], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-					}
-				}
-			}
-			else
-			{
-				if (bindingState != Resource::IndexTableBindingState::Binding::NONPIXEL)
-				{
-					if (bindingState == Resource::IndexTableBindingState::Binding::NONE)
-					{
-						indexTable.bindingState->binding =
-							Resource::IndexTableBindingState::Binding::NONPIXEL;
-					}
-					else if (bindingState == Resource::IndexTableBindingState::Binding::PIXEL)
-					{
-						indexTable.bindingState->binding = Resource::IndexTableBindingState::Binding::ALL;
-					}
-
-					const Resource::ShaderResourceDesc::TransitionDesc* const transitionDescs =
-						indexTable.transitionDescs;
-
-					const uint64_t numTransitionDescs = *indexTable.numTransitionDescs;
-
-					for (uint64_t i = 0; i < numTransitionDescs; i++)
-					{
-						setResourceState(transitionDescs[i], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-					}
-				}
-			}
-
-			if (!indexTable.bindingState->inBindingList)
-			{
-				indexTable.bindingState->inBindingList = true;
-
-				indexTableBindingList.push_back(indexTable);
-			}
+			rootParameterIndex = getGraphicsRootSignature()->getVSConstantBufferParameterIndex();
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
+		{
+			rootParameterIndex = getGraphicsRootSignature()->getHSConstantBufferParameterIndex();
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
+		{
+			rootParameterIndex = getGraphicsRootSignature()->getDSConstantBufferParameterIndex();
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
+		{
+			rootParameterIndex = getGraphicsRootSignature()->getGSConstantBufferParameterIndex();
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
+		{
+			rootParameterIndex = getGraphicsRootSignature()->getPSConstantBufferParameterIndex();
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
+		{
+			rootParameterIndex = getComputeRootSignature()->getCSConstantBufferParameterIndex();
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
+		{
+			rootParameterIndex = getGraphicsRootSignature()->getASConstantBufferParameterIndex();
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
+		{
+			rootParameterIndex = getGraphicsRootSignature()->getMSConstantBufferParameterIndex();
 		}
 
-		setConstantBuffer<ShaderType>(indexTable.constantBufferDesc);
+		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
+		{
+			pushRootConstantBufferDesc<false>(rootParameterIndex, gpuAddress);
+		}
+		else
+		{
+			pushRootConstantBufferDesc<true>(rootParameterIndex, gpuAddress);
+		}
 	}
 
 	template<bool IsGraphicsRootSignature>

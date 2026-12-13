@@ -22,11 +22,15 @@ namespace Gear::Resource
 	{
 		//创建SRV、UAV
 		{
+			//单 mip 时 allSRV 与 mip 0 的 SRV 内容完全相同，共用同一个描述符
+			const uint32_t numAllSRVs = texture->getMipLevels() > 1u ? 1u : 0u;
+
 			D3D12Core::DescriptorHandle* const descriptorHandle = createResourceDescriptorHandle(
-				1 + texture->getMipLevels() +
+				numAllSRVs + texture->getMipLevels() +
 				static_cast<uint32_t>(uavFormat != FMT::UNKNOWN) * texture->getMipLevels());
 
 			//创建访问所有mipslice的SRV
+			if (texture->getMipLevels() > 1)
 			{
 				allSRVIndex = descriptorHandle->getCurrentIndex();
 
@@ -158,6 +162,12 @@ namespace Gear::Resource
 						texture->getResource(), &desc, descriptorHandle->getCurrentCPUHandle());
 
 					descriptorHandle->move();
+				}
+
+				//单 mip 时 allSRV 与 mip 0 的 SRV 内容完全相同，借用同一个描述符
+				if (texture->getMipLevels() == 1)
+				{
+					allSRVIndex = srvMipIndices[0];
 				}
 			}
 

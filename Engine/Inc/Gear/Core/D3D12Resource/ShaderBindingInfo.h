@@ -48,6 +48,9 @@ namespace Gear::Core::D3D12Resource
 		//只能在替代某个槽位上的资源时调用这个方法
 		bool unbindFromRootConstantBuffer(const D3D12Core::ShaderType shaderType);
 
+		//从某个着色器的索引表解绑
+		bool unbindFromIndexTable(const D3D12Core::ShaderType shaderType);
+
 		//设置目标用途
 		//会一并检测是否有冲突
 		bool setTargetUsage(const Usage usage);
@@ -59,6 +62,9 @@ namespace Gear::Core::D3D12Resource
 
 		//调用这个方法前应检查资源当前的用途，如果当前的用途不是 CBV 那么必须先解绑
 		bool bindAsRootConstantBuffer(const D3D12Core::ShaderType shaderType);
+
+		//调用这个方法前应检查资源当前的用途，如果当前的用途不是 usage 那么必须先解绑
+		bool bindAsIndexTableResource(const D3D12Core::ShaderType shaderType, const Usage usage);
 
 		//检查是否还有任何绑定，如没有则重置当前用法
 		void checkAnyBinding();
@@ -76,6 +82,8 @@ namespace Gear::Core::D3D12Resource
 		void reset();
 
 		uint32_t getSlotMask(const D3D12Core::ShaderType shaderType) const;
+
+		uint8_t getIndexTableMask() const;
 
 		Usage getCurrentUsage() const;
 
@@ -95,6 +103,10 @@ namespace Gear::Core::D3D12Resource
 
 		//从低位到高位分别为 V H D G P C A M
 		uint8_t constantBufferMask = 0;
+
+		//从低位到高位分别为 V H D G P C A M
+		//用法为 CBV/SRV/UAV 时，资源可能被索引表索引
+		uint8_t indexTableMask = 0;
 
 		//是否在检查列表中
 		bool inCheckList = false;

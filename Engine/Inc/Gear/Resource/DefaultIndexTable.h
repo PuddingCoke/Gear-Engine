@@ -27,6 +27,10 @@ namespace Gear::Resource
 
 		bool getNeedUpdate() const override;
 
+		bool getInCheckedList() const override;
+
+		void setInCheckedList(const bool value) override;
+
 		IndexTableDesc getIndexTableDesc() override;
 
 		BufferUpdateDesc consumeUpdate() override;
@@ -44,6 +48,9 @@ namespace Gear::Resource
 		DefaultCBufferPtr cbuffer;
 
 		bool needUpdate = false;
+
+		//是否已经被加入 GraphicsContext 的待更新列表
+		bool inCheckedList = false;
 
 		//索引表的影子数据，同时也是判断索引是否真的变了的依据
 		uint32_t shadowIndices[maxIndexNum];

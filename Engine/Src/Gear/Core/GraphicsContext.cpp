@@ -554,7 +554,7 @@ namespace Gear::Core
 					uploadHeapCopyCommands.push_back(command);
 				}
 
-				indexTableDesc.bindingState->inCheckedList = false;
+				indexTableDesc.updater->setInCheckedList(false);
 			}
 
 			usedDefaultIndexTableList.clear();
