@@ -312,11 +312,6 @@ namespace Gear::Core::D3D12Resource
 		return currentUsage;
 	}
 
-	ShaderBindingInfo::Usage ShaderBindingInfo::getTargetUsage() const
-	{
-		return targetUsage;
-	}
-
 	void ShaderBindingInfo::setCurrentUsage(const Usage usage)
 	{
 		currentUsage = usage;

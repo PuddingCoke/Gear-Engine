@@ -246,84 +246,14 @@ namespace Gear::Core::D3D12Core
 		return CommonShaderLayout::globalParameterIndices.engineGlobalCBufferParameterIndex;
 	}
 
-	uint32_t RootSignature::getVSConstantsParameterIndex() const
+	uint32_t RootSignature::getLocalConstantsParameterIndex(const ShaderType shaderType) const
 	{
-		return getLocalConstantsParameterIndex(ShaderType::VERTEX);
+		return getLocalParameterIndices(shaderType).perInvokeConstantsParameterIndex;
 	}
 
-	uint32_t RootSignature::getVSConstantBufferParameterIndex() const
+	uint32_t RootSignature::getLocalConstantBufferParameterIndex(const ShaderType shaderType) const
 	{
-		return getLocalConstantBufferParameterIndex(ShaderType::VERTEX);
-	}
-
-	uint32_t RootSignature::getHSConstantsParameterIndex() const
-	{
-		return getLocalConstantsParameterIndex(ShaderType::HULL);
-	}
-
-	uint32_t RootSignature::getHSConstantBufferParameterIndex() const
-	{
-		return getLocalConstantBufferParameterIndex(ShaderType::HULL);
-	}
-
-	uint32_t RootSignature::getDSConstantsParameterIndex() const
-	{
-		return getLocalConstantsParameterIndex(ShaderType::DOMAIN);
-	}
-
-	uint32_t RootSignature::getDSConstantBufferParameterIndex() const
-	{
-		return getLocalConstantBufferParameterIndex(ShaderType::DOMAIN);
-	}
-
-	uint32_t RootSignature::getGSConstantsParameterIndex() const
-	{
-		return getLocalConstantsParameterIndex(ShaderType::GEOMETRY);
-	}
-
-	uint32_t RootSignature::getGSConstantBufferParameterIndex() const
-	{
-		return getLocalConstantBufferParameterIndex(ShaderType::GEOMETRY);
-	}
-
-	uint32_t RootSignature::getPSConstantsParameterIndex() const
-	{
-		return getLocalConstantsParameterIndex(ShaderType::PIXEL);
-	}
-
-	uint32_t RootSignature::getPSConstantBufferParameterIndex() const
-	{
-		return getLocalConstantBufferParameterIndex(ShaderType::PIXEL);
-	}
-
-	uint32_t RootSignature::getCSConstantsParameterIndex() const
-	{
-		return getLocalConstantsParameterIndex(ShaderType::COMPUTE);
-	}
-
-	uint32_t RootSignature::getCSConstantBufferParameterIndex() const
-	{
-		return getLocalConstantBufferParameterIndex(ShaderType::COMPUTE);
-	}
-
-	uint32_t RootSignature::getASConstantsParameterIndex() const
-	{
-		return getLocalConstantsParameterIndex(ShaderType::AMPLIFICATION);
-	}
-
-	uint32_t RootSignature::getASConstantBufferParameterIndex() const
-	{
-		return getLocalConstantBufferParameterIndex(ShaderType::AMPLIFICATION);
-	}
-
-	uint32_t RootSignature::getMSConstantsParameterIndex() const
-	{
-		return getLocalConstantsParameterIndex(ShaderType::MESH);
-	}
-
-	uint32_t RootSignature::getMSConstantBufferParameterIndex() const
-	{
-		return getLocalConstantBufferParameterIndex(ShaderType::MESH);
+		return getLocalParameterIndices(shaderType).perInvokeCBufferParameterIndex;
 	}
 
 	uint32_t RootSignature::getNumShaderConstants(const ShaderType shaderType) const
@@ -341,7 +271,6 @@ namespace Gear::Core::D3D12Core
 	{
 		const uint32_t index = static_cast<uint32_t>(shaderType);
 
-#ifdef _DEBUG
 		if (localParameterIndices[index].perInvokeConstantsParameterIndex == 0)
 		{
 			std::string errorString = "";
@@ -380,18 +309,7 @@ namespace Gear::Core::D3D12Core
 
 			THROWLOG(LOGERROR() << errorString);
 		}
-#endif // _DEBUG
 
 		return localParameterIndices[index];
-	}
-
-	uint32_t RootSignature::getLocalConstantsParameterIndex(const ShaderType shaderType) const
-	{
-		return getLocalParameterIndices(shaderType).perInvokeConstantsParameterIndex;
-	}
-
-	uint32_t RootSignature::getLocalConstantBufferParameterIndex(const ShaderType shaderType) const
-	{
-		return getLocalParameterIndices(shaderType).perInvokeCBufferParameterIndex;
 	}
 }

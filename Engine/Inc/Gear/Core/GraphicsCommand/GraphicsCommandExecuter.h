@@ -257,6 +257,34 @@ namespace Gear::Core
 		//清空所有着色器阶段登记的根资源
 		void resetRootResources();
 
+		//着色器资源的绑定目标：根常量槽位 或 索引表
+		enum class ShaderBindingSource
+		{
+			RootConstantSlot,
+			IndexTable
+		};
+
+		//解绑单个着色器绑定信息，返回是否需要加入待检查列表
+		template<ShaderBindingSource Source>
+		bool unbindBindingInfo(const D3D12Core::ShaderType shaderType,
+		                       const uint32_t slot,
+		                       D3D12Resource::ShaderBindingInfo& bindingInfo);
+
+		//解绑资源描述涉及的所有资源，调用者要检查是否未登记
+		template<ShaderBindingSource Source>
+		void unbindResourceBindingInfo(const D3D12Core::ShaderType shaderType,
+		                               const uint32_t slot,
+		                               const Resource::ShaderResourceDesc::TransitionDesc& desc);
+
+		//重置单个 buffer 的绑定信息，含同伴关系解除
+		void resetBufferBindingInfo(D3D12Resource::Buffer* const buffer);
+
+		//重置 texture 的绑定信息，mipSlice 为 D3D12_TRANSITION_ALL_MIPLEVELS 时重置所有层级
+		void resetTextureBindingInfo(D3D12Resource::Texture* const texture, const uint32_t mipSlice);
+
+		//重置单个资源描述涉及的所有资源的绑定信息
+		void resetResourceBindingInfo(const Resource::ShaderResourceDesc::TransitionDesc& desc);
+
 		void flushRenderTargetClearDescs();
 
 		void resetDepthStencilClearDesc();
@@ -294,6 +322,12 @@ namespace Gear::Core
 		void constantsWriteCheck(const D3D12Core::ShaderType shaderType,
 		                         const uint32_t numWrite,
 		                         const uint32_t offset) const;
+
+		//绑定一个由描述符索引访问的资源
+		template<ShaderBindingSource Source>
+		void bindIndexedResource(const D3D12Core::ShaderType shaderType,
+		                         const uint32_t slot,
+		                         const Resource::ShaderResourceDesc::TransitionDesc& desc);
 
 		void bindRootConstantSlot(const D3D12Core::ShaderType shaderType,
 		                          const uint32_t slot,
@@ -340,6 +374,12 @@ namespace Gear::Core
 		uint64_t pendingResetGraphicsRootCBVMask = 0ull;
 
 		uint64_t pendingResetComputeRootCBVMask = 0ull;
+
+		//同一批次内不允许重复设置同一个根常量缓冲槽位，这里记录本批次已设置过的根参数
+		//根签名最多 64 个 DWORD，且每个根参数至少占用 1 个 DWORD，因此索引一定小于 64
+		uint64_t pendingBindGraphicsRootCBVMask = 0ull;
+
+		uint64_t pendingBindComputeRootCBVMask = 0ull;
 
 		//以下是用于每次draw call或dispatch call的临时资源
 
@@ -410,7 +450,7 @@ namespace Gear::Core
 			D3D12Resource::ShaderBindingInfo* bindingInfo;
 		};
 
-		//需要检查是否还有绑定的 ShaderBindingInfo
+		//需要检查是否还有绑定的 D3D12Resource::ShaderBindingInfo
 		std::vector<D3D12Resource::ShaderBindingInfo*> checkBindingInfos;
 
 		std::vector<TextureBindingInfo> dirtyTextureBindingInfos;
@@ -453,40 +493,10 @@ namespace Gear::Core
 
 		const uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
-		uint32_t rootParameterIndex = 0;
-
-		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getVSConstantsParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getHSConstantsParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getDSConstantsParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getGSConstantsParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getPSConstantsParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-		{
-			rootParameterIndex = getComputeRootSignature()->getCSConstantsParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getASConstantsParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getMSConstantsParameterIndex();
-		}
+		const uint32_t rootParameterIndex =
+			ShaderType == D3D12Core::ShaderType::COMPUTE ?
+				getComputeRootSignature()->getLocalConstantsParameterIndex(ShaderType) :
+				getGraphicsRootSignature()->getLocalConstantsParameterIndex(ShaderType);
 
 		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
@@ -549,40 +559,10 @@ namespace Gear::Core
 			bindRootConstantBuffer(ShaderType, constantBuffer);
 		}
 
-		uint32_t rootParameterIndex = 0;
-
-		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getVSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getHSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getDSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getGSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getPSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-		{
-			rootParameterIndex = getComputeRootSignature()->getCSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getASConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getMSConstantBufferParameterIndex();
-		}
+		const uint32_t rootParameterIndex =
+			ShaderType == D3D12Core::ShaderType::COMPUTE ?
+				getComputeRootSignature()->getLocalConstantBufferParameterIndex(ShaderType) :
+				getGraphicsRootSignature()->getLocalConstantBufferParameterIndex(ShaderType);
 
 		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
@@ -618,40 +598,10 @@ namespace Gear::Core
 			bindRootConstantBuffer(ShaderType, indexTable);
 		}
 
-		uint32_t rootParameterIndex = 0;
-
-		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getVSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getHSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getDSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getGSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getPSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-		{
-			rootParameterIndex = getComputeRootSignature()->getCSConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getASConstantBufferParameterIndex();
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-		{
-			rootParameterIndex = getGraphicsRootSignature()->getMSConstantBufferParameterIndex();
-		}
+		const uint32_t rootParameterIndex =
+			ShaderType == D3D12Core::ShaderType::COMPUTE ?
+				getComputeRootSignature()->getLocalConstantBufferParameterIndex(ShaderType) :
+				getGraphicsRootSignature()->getLocalConstantBufferParameterIndex(ShaderType);
 
 		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
@@ -728,28 +678,30 @@ namespace Gear::Core
 		if constexpr (IsGraphicsRootSignature)
 		{
 			//同一个draw call内不允许重复绑定同一个根参数
-			for (const RootConstantBufferDesc& existing : graphicsRootConstantBufferDescs)
+			const uint64_t bit = 1ull << rootParameterIndex;
+
+			if ((pendingBindGraphicsRootCBVMask & bit) != 0ull)
 			{
-				if (existing.rootParameterIndex == rootParameterIndex)
-				{
-					THROWLOG(LOGERROR() << "同一个 draw call 内重复绑定了根参数索引为" << rootParameterIndex
-					                    << "的常量缓冲！");
-				}
+				THROWLOG(LOGERROR() << "同一个 draw call 内重复绑定了根参数索引为" << rootParameterIndex
+				                    << "的常量缓冲！");
 			}
+
+			pendingBindGraphicsRootCBVMask |= bit;
 
 			graphicsRootConstantBufferDescs.push({ rootParameterIndex, gpuAddress });
 		}
 		else
 		{
 			//同一个draw call内不允许重复绑定同一个根参数
-			for (const RootConstantBufferDesc& existing : computeRootConstantBufferDescs)
+			const uint64_t bit = 1ull << rootParameterIndex;
+
+			if ((pendingBindComputeRootCBVMask & bit) != 0ull)
 			{
-				if (existing.rootParameterIndex == rootParameterIndex)
-				{
-					THROWLOG(LOGERROR() << "同一个 dispatch call 内重复绑定了根参数索引为"
-					                    << rootParameterIndex << "的常量缓冲！");
-				}
+				THROWLOG(LOGERROR() << "同一个 dispatch call 内重复绑定了根参数索引为"
+				                    << rootParameterIndex << "的常量缓冲！");
 			}
+
+			pendingBindComputeRootCBVMask |= bit;
 
 			computeRootConstantBufferDescs.push({ rootParameterIndex, gpuAddress });
 		}
@@ -772,6 +724,8 @@ namespace Gear::Core
 			}
 
 			graphicsRootConstantBufferDescs.clear();
+
+			pendingBindGraphicsRootCBVMask = 0ull;
 
 			//剩下的位说明用户在 draw 前没有重新设置这些根常量缓冲，此时才真正置 0
 			while (pendingResetGraphicsRootCBVMask)
@@ -801,6 +755,8 @@ namespace Gear::Core
 
 			computeRootConstantBufferDescs.clear();
 
+			pendingBindComputeRootCBVMask = 0ull;
+
 			//剩下的位说明用户在 dispatch 前没有重新设置这些根常量缓冲，此时才真正置 0
 			while (pendingResetComputeRootCBVMask)
 			{
@@ -817,6 +773,436 @@ namespace Gear::Core
 		}
 	}
 
+	template<GraphicsCommandExecuter::ShaderBindingSource Source>
+	inline void GraphicsCommandExecuter::bindIndexedResource(
+		const D3D12Core::ShaderType shaderType,
+		const uint32_t slot,
+		const Resource::ShaderResourceDesc::TransitionDesc& desc)
+	{
+		if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::CBV)
+		{
+			const D3D12Resource::ShaderBindingInfo::Usage targetUsage = D3D12Resource::ShaderBindingInfo::Usage::CBV;
+
+			D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+
+			//作为 CBV 使用的话，buffer 有可能为 nullptr
+			if (buffer)
+			{
+				if (buffer->getPeer())
+				{
+					D3D12Resource::Buffer* const peerBuffer = buffer->getPeer();
+
+					D3D12Resource::ShaderBindingInfo& peerBindingInfo = peerBuffer->getBindingInfo();
+
+					//这里判断有点冗余，先保留这个判断语句
+					//如果使用者的当前用途为 UAV，那么得将其从已登记的着色器资源中移除
+					if (peerBindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    peerBindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&peerBindingInfo);
+					}
+
+					// 清除同伴关系
+					buffer->setPeer(nullptr);
+
+					peerBuffer->setPeer(nullptr);
+				}
+
+				D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+				if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+				    bindingInfo.getCurrentUsage() != targetUsage)
+				{
+					unbindResourceFromCurrentUsage(&bindingInfo);
+				}
+
+				bool enqueue = false;
+
+				if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+				{
+					enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+				}
+				else
+				{
+					enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+				}
+
+				if (enqueue)
+				{
+					bufferBindingInfos.push_back({ buffer, &bindingInfo });
+				}
+			}
+		}
+		else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::SRV)
+		{
+			const D3D12Resource::ShaderBindingInfo::Usage targetUsage = D3D12Resource::ShaderBindingInfo::Usage::SRV;
+
+			if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
+			{
+				D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+
+				//当 buffer 作为 SRV 被使用时，如果它有同伴，就意味着它要不是 buffer 要不就是 counter buffer，且两个 buffer 的当前用途都为 UAV
+				if (buffer->getPeer())
+				{
+					D3D12Resource::Buffer* const peerBuffer = buffer->getPeer();
+
+					D3D12Resource::ShaderBindingInfo& peerBindingInfo = peerBuffer->getBindingInfo();
+
+					//这里判断有点冗余，先保留这个判断语句
+					//如果使用者的当前用途为 UAV，那么得将其从已登记的着色器资源中移除
+					if (peerBindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    peerBindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&peerBindingInfo);
+					}
+
+					// 清除同伴关系
+					buffer->setPeer(nullptr);
+
+					peerBuffer->setPeer(nullptr);
+				}
+
+				D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+				if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+				    bindingInfo.getCurrentUsage() != targetUsage)
+				{
+					unbindResourceFromCurrentUsage(&bindingInfo);
+				}
+
+				bool enqueue = false;
+
+				if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+				{
+					enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+				}
+				else
+				{
+					enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+				}
+
+				if (enqueue)
+				{
+					bufferBindingInfos.push_back({ buffer, &bindingInfo });
+				}
+			}
+			else if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
+			{
+				D3D12Resource::Texture* const texture = desc.textureDesc.texture;
+
+				const uint32_t targetMipslice = desc.textureDesc.mipSlice;
+
+				if (targetMipslice == D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS)
+				{
+					if (texture->getMipLevels() > 1)
+					{
+						for (uint32_t mipSlice = 0; mipSlice < texture->getMipLevels(); mipSlice++)
+						{
+							D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
+
+							if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+							    bindingInfo.getCurrentUsage() != targetUsage)
+							{
+								unbindResourceFromCurrentUsage(&bindingInfo);
+							}
+
+							bool enqueue = false;
+
+							if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+							{
+								enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+							}
+							else
+							{
+								enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+							}
+
+							if (enqueue)
+							{
+								textureBindingInfos.push_back({ texture, mipSlice, &bindingInfo });
+							}
+						}
+					}
+
+					D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getAllBindingInfo();
+
+					// miplevel 为 1 时，texture 会退化为只持有一个 allBindingInfo，因此这里需要有个分支处理这种情况
+					// miplelve 大于 1 时，分支内的逻辑不可达，因为全绑定信息在这种情况下的当前用法只能是 NONE 或者 SRV（targetUsage）
+					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					bool enqueue = false;
+
+					if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+					{
+						enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+					}
+					else
+					{
+						enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+					}
+
+					if (enqueue)
+					{
+						textureBindingInfos.push_back({ texture, targetMipslice, &bindingInfo });
+					}
+				}
+				else
+				{
+					D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(targetMipslice);
+
+					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::SRV)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					bool enqueue = false;
+
+					if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+					{
+						enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+					}
+					else
+					{
+						enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+					}
+
+					if (enqueue)
+					{
+						textureBindingInfos.push_back({ texture, targetMipslice, &bindingInfo });
+					}
+				}
+			}
+		}
+		else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV)
+		{
+			const D3D12Resource::ShaderBindingInfo::Usage targetUsage = D3D12Resource::ShaderBindingInfo::Usage::UAV;
+
+			if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
+			{
+				D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+
+				D3D12Resource::Buffer* const counterBuffer = desc.bufferDesc.counterBuffer;
+
+				{
+					D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					bool enqueue = false;
+
+					if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+					{
+						enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+					}
+					else
+					{
+						enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+					}
+
+					if (enqueue)
+					{
+						bufferBindingInfos.push_back({ buffer, &bindingInfo });
+					}
+
+					if (counterBuffer)
+					{
+						counterBuffer->setPeer(buffer);
+					}
+				}
+
+				if (counterBuffer)
+				{
+					D3D12Resource::ShaderBindingInfo& bindingInfo = counterBuffer->getBindingInfo();
+
+					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					bool enqueue = false;
+
+					if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+					{
+						enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+					}
+					else
+					{
+						enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+					}
+
+					if (enqueue)
+					{
+						bufferBindingInfos.push_back({ counterBuffer, &bindingInfo });
+					}
+
+					buffer->setPeer(counterBuffer);
+				}
+			}
+			else if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
+			{
+				D3D12Resource::Texture* const texture = desc.textureDesc.texture;
+
+				if (texture->getMipLevels() > 1)
+				{
+					D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getAllBindingInfo();
+
+					//当 texture 的 miplevel 大于 1 时，如果全绑定信息有当前的用法，那么它的用法一定为 SRV，且所有 mipslice 的当前用法也一定为 SRV
+					//因此先将所有 mip 从全绑定信息绑定的槽位上解绑，然后再解绑全绑定信息
+					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						for (uint32_t shaderIndex = 0;
+						     shaderIndex < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT);
+						     shaderIndex++)
+						{
+							const uint32_t slotMask =
+								bindingInfo.getSlotMask(static_cast<D3D12Core::ShaderType>(shaderIndex));
+
+							for (uint32_t mip = 0; mip < texture->getMipLevels(); mip++)
+							{
+								D3D12Resource::ShaderBindingInfo& mipInfo = texture->getMipBindingInfo(mip);
+
+								const bool enqueue = mipInfo.unbindFromRootConstantSlotMask(
+									static_cast<D3D12Core::ShaderType>(shaderIndex), slotMask);
+
+								if (enqueue)
+								{
+									checkBindingInfos.push_back(&mipInfo);
+								}
+							}
+						}
+
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+				}
+
+				const uint32_t targetMipslice = desc.textureDesc.mipSlice;
+
+				D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(targetMipslice);
+
+				if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+				    bindingInfo.getCurrentUsage() != targetUsage)
+				{
+					unbindResourceFromCurrentUsage(&bindingInfo);
+				}
+
+				bool enqueue = false;
+
+				if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+				{
+					enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+				}
+				else
+				{
+					enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+				}
+
+				if (enqueue)
+				{
+					textureBindingInfos.push_back({ texture, targetMipslice, &bindingInfo });
+				}
+			}
+		}
+	}
+
+	template<GraphicsCommandExecuter::ShaderBindingSource Source>
+	inline bool GraphicsCommandExecuter::unbindBindingInfo(
+		const D3D12Core::ShaderType shaderType,
+		const uint32_t slot,
+		D3D12Resource::ShaderBindingInfo& bindingInfo)
+	{
+		if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+		{
+			return bindingInfo.unbindFromRootConstantSlot(shaderType, slot);
+		}
+		else
+		{
+			return bindingInfo.unbindFromIndexTable(shaderType);
+		}
+	}
+
+	template<GraphicsCommandExecuter::ShaderBindingSource Source>
+	inline void GraphicsCommandExecuter::unbindResourceBindingInfo(
+		const D3D12Core::ShaderType shaderType,
+		const uint32_t slot,
+		const Resource::ShaderResourceDesc::TransitionDesc& desc)
+	{
+		if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
+		{
+			D3D12Resource::Texture* const texture = desc.textureDesc.texture;
+
+			const uint32_t mipSlice = desc.textureDesc.mipSlice;
+
+			if (mipSlice == D3D12Resource::D3D12_TRANSITION_ALL_MIPLEVELS)
+			{
+				if (texture->getMipLevels() > 1)
+				{
+					for (uint32_t mip = 0; mip < texture->getMipLevels(); mip++)
+					{
+						D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mip);
+
+						if (unbindBindingInfo<Source>(shaderType, slot, bindingInfo))
+						{
+							checkBindingInfos.push_back(&bindingInfo);
+						}
+					}
+				}
+
+				D3D12Resource::ShaderBindingInfo& allBindingInfo = texture->getAllBindingInfo();
+
+				if (unbindBindingInfo<Source>(shaderType, slot, allBindingInfo))
+				{
+					checkBindingInfos.push_back(&allBindingInfo);
+				}
+			}
+			else
+			{
+				D3D12Resource::ShaderBindingInfo& bindingInfo =
+					texture->getMipBindingInfo(mipSlice);
+
+				if (unbindBindingInfo<Source>(shaderType, slot, bindingInfo))
+				{
+					checkBindingInfos.push_back(&bindingInfo);
+				}
+			}
+		}
+		else
+		{
+			D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+
+			D3D12Resource::Buffer* const counterBuffer = desc.bufferDesc.counterBuffer;
+
+			if (buffer)
+			{
+				D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+				if (unbindBindingInfo<Source>(shaderType, slot, bindingInfo))
+				{
+					checkBindingInfos.push_back(&bindingInfo);
+				}
+			}
+
+			if (counterBuffer)
+			{
+				D3D12Resource::ShaderBindingInfo& bindingInfo = counterBuffer->getBindingInfo();
+
+				if (unbindBindingInfo<Source>(shaderType, slot, bindingInfo))
+				{
+					checkBindingInfos.push_back(&bindingInfo);
+				}
+			}
+		}
+	}
 }
 
 #endif // _GEAR_CORE_GRAPHICSCOMMANDEXECUTER_H_

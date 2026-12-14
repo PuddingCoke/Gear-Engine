@@ -87,8 +87,6 @@ namespace Gear::Core::D3D12Resource
 
 		Usage getCurrentUsage() const;
 
-		Usage getTargetUsage() const;
-
 	private:
 
 		//每个着色器的根常量槽位最多 32 个
