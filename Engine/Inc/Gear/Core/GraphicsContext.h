@@ -319,6 +319,9 @@ namespace Gear::Core
 		uint32_t numShaderConstantsValues[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
 		uint32_t shaderConstantsStartOffsets[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
+
+		//本批次（一次 draw call 或 dispatch call）内已经写入过的常量位置
+		uint32_t shaderConstantsWrittenMask[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 	};
 
 	template<size_t N>
@@ -547,6 +550,23 @@ namespace Gear::Core
 		//本批写入覆盖的槽位都要先失效
 		const uint32_t resetFlags =
 			static_cast<uint32_t>(((1ull << numConstantValues) - 1ull) << constantWriteOffset);
+
+		if ((shaderConstantsWrittenMask[shaderIndex] & resetFlags) != 0u)
+		{
+			constexpr const char* shaderName =
+				ShaderType == D3D12Core::ShaderType::VERTEX ? "顶点着色器" :
+				ShaderType == D3D12Core::ShaderType::HULL ? "外壳着色器" :
+				ShaderType == D3D12Core::ShaderType::DOMAIN ? "域着色器" :
+				ShaderType == D3D12Core::ShaderType::GEOMETRY ? "几何着色器" :
+				ShaderType == D3D12Core::ShaderType::PIXEL ? "像素着色器" :
+				ShaderType == D3D12Core::ShaderType::COMPUTE ? "计算着色器" :
+				ShaderType == D3D12Core::ShaderType::AMPLIFICATION ? "放大着色器" :
+				ShaderType == D3D12Core::ShaderType::MESH ? "网格着色器" : "未知着色器";
+
+			THROWLOG(LOGERROR() << "侦测到同一批次内重复写入了" << shaderName << "的常量位置！");
+		}
+
+		shaderConstantsWrittenMask[shaderIndex] |= resetFlags;
 
 		graphicsCommandExecuter->pushShaderConstants(ShaderType,
 		                                             shaderConstants[shaderIndex].data() +

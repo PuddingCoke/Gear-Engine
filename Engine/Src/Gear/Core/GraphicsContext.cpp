@@ -529,6 +529,8 @@ namespace Gear::Core
 
 			numShaderConstantsValues[i] = 0;
 
+			shaderConstantsWrittenMask[i] = 0u;
+
 			shaderResourceDescsPtrOffsets[i] = graphicsCommandExecuter->getShaderResourceDescsWriteLocation(
 				static_cast<D3D12Core::ShaderType>(i));
 		}
@@ -600,6 +602,12 @@ namespace Gear::Core
 			}
 
 			setRootParameterCommands.clear();
+		}
+
+		//本批次的根参数已全部下发，新的批次的写入检测重新开始
+		for (uint32_t i = 0; i < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); i++)
+		{
+			shaderConstantsWrittenMask[i] = 0u;
 		}
 	}
 
