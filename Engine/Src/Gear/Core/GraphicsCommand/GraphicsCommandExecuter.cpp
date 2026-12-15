@@ -184,23 +184,101 @@ namespace Gear::Core
 			THROWLOG(LOGERROR() << "无法绑定 8 个以上的渲染目标");
 		}
 
+		//一个批次内只允许设置一次渲染目标
+		if (pendingBindRenderTarget)
+		{
+			THROWLOG(LOGERROR() << "同一个 draw call 内重复设置了渲染目标！");
+		}
+
+		pendingBindRenderTarget = true;
+
 		switchGraphicsPipelineState = true;
 
 		cachedRenderTargetFormatsPtrOffset = renderTargetFormatsPtrOffset;
 
 		cachedNumRenderTargets = numRenderTargets;
 
+		//解绑旧集合中的全部渲染目标并排空
+		for (const auto& oldDesc : renderTargetResources)
+		{
+			if (oldDesc.texture)
+			{
+				oldDesc.texture->getMipBindingInfo(oldDesc.mipSlice).unbindFromRenderTarget();
+			}
+		}
+
+		renderTargetResources.clear();
+
+		//绑定新集合中的渲染目标
 		for (uint32_t i = 0; i < numRenderTargets; i++)
 		{
-			setResourceState(renderTargetDescs[renderTargetDescsPtrOffset + i]);
+			const Resource::RenderTargetDesc::TransitionDesc& desc =
+				renderTargetDescs[renderTargetDescsPtrOffset + i];
+
+			renderTargetResources.push(desc);
+
+			if (desc.texture == nullptr)
+			{
+				continue;
+			}
+
+			D3D12Resource::Texture* const texture = desc.texture;
+
+			const uint32_t targetMipSlice = desc.mipSlice;
+
+			unbindAllMipBindingInfo(texture);
+
+			ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(targetMipSlice);
+
+			if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+			    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::RTV)
+			{
+				unbindResourceFromCurrentUsage(&bindingInfo);
+			}
+
+			if (bindingInfo.bindAsRenderTarget(i))
+			{
+				textureBindingInfos.push_back({ texture, targetMipSlice, &bindingInfo });
+			}
+		}
+
+		//解绑当前绑定的深度模板缓冲
+		if (depthStencilResource.texture)
+		{
+			depthStencilResource.texture->getMipBindingInfo(depthStencilResource.mipSlice).resetCurrentUsage();
+
+			depthStencilResource = {};
+		}
+
+		//绑定新的深度模板缓冲
+		if (depthStencil.transitionDesc.texture)
+		{
+			D3D12Resource::Texture* const texture = depthStencil.transitionDesc.texture;
+
+			const uint32_t targetMipSlice = depthStencil.transitionDesc.mipSlice;
+
+			unbindAllMipBindingInfo(texture);
+
+			ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(targetMipSlice);
+
+			if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+			    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::DSV)
+			{
+				unbindResourceFromCurrentUsage(&bindingInfo);
+			}
+
+			if (bindingInfo.bindAsDepthStencil())
+			{
+				textureBindingInfos.push_back({ texture, targetMipSlice, &bindingInfo });
+			}
+
+			depthStencilResource = depthStencil.transitionDesc;
 		}
 
 		if (numRenderTargets)
 		{
 			if (depthStencil.transitionDesc.texture)
 			{
-				setResourceState(depthStencil.transitionDesc);
-
 				depthStencilClearDesc.setHandle(depthStencil.dsvHandle);
 
 				cachedDepthStencilFormat = depthStencil.dsvFormat;
@@ -227,8 +305,6 @@ namespace Gear::Core
 				THROWLOG(LOGERROR() << "无法绑定空的深度模板缓冲");
 			}
 
-			setResourceState(depthStencil.transitionDesc);
-
 			depthStencilClearDesc.setHandle(depthStencil.dsvHandle);
 
 			switchGraphicsPipelineState = true;
@@ -241,6 +317,33 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::setDefRenderTarget(const uint64_t renderTargetFormatsPtrOffset)
 	{
+		//一个批次内只允许设置一次渲染目标
+		if (pendingBindRenderTarget)
+		{
+			THROWLOG(LOGERROR() << "同一个 draw call 内重复设置了渲染目标！");
+		}
+
+		pendingBindRenderTarget = true;
+
+		//默认渲染目标不经过 RTV 描述，解绑旧的渲染目标即可
+		for (const auto& desc : renderTargetResources)
+		{
+			if (desc.texture)
+			{
+				desc.texture->getMipBindingInfo(desc.mipSlice).unbindFromRenderTarget();
+			}
+		}
+
+		renderTargetResources.clear();
+
+		//默认渲染目标不携带深度模板缓冲，解绑当前绑定的深度模板缓冲
+		if (depthStencilResource.texture)
+		{
+			depthStencilResource.texture->getMipBindingInfo(depthStencilResource.mipSlice).resetCurrentUsage();
+
+			depthStencilResource = {};
+		}
+
 		commandList->setDefRenderTarget();
 
 		switchGraphicsPipelineState = true;
@@ -311,7 +414,63 @@ namespace Gear::Core
 
 		for (uint32_t i = 0; i < numVertexBuffers; i++)
 		{
-			setResourceState(vertexBufferDescs[vertexBufferDescsPtrOffset + i]);
+			const uint32_t slot = startSlot + i;
+
+			const uint32_t bit = 1u << slot;
+
+			//同一个 draw call 内不允许重复绑定同一个槽位的顶点缓冲
+			if (pendingBindVertexBufferMask & bit)
+			{
+				THROWLOG(LOGERROR() << "同一个 draw call 内重复绑定了槽位为" << slot << "的顶点缓冲！");
+			}
+
+			pendingBindVertexBufferMask |= bit;
+
+			//用户重设了该槽位，不需要在 draw 前解绑
+			pendingResetVertexBufferMask &= ~bit;
+
+			const Resource::VertexBufferDesc::TransitionDesc& desc =
+				vertexBufferDescs[vertexBufferDescsPtrOffset + i];
+
+			D3D12Resource::Buffer* const buffer = desc.buffer;
+
+			D3D12Resource::Buffer* const oldBuffer =
+				(vertexBufferResourceValid & bit) ? vertexBufferResources[slot].buffer : nullptr;
+
+			if (buffer != oldBuffer)
+			{
+				//旧顶点缓冲在该槽位上的登记作废
+				if (oldBuffer)
+				{
+					oldBuffer->getBindingInfo().unbindFromVertexBuffer(slot);
+				}
+
+				vertexBufferResources[slot] = {};
+
+				vertexBufferResourceValid &= ~bit;
+
+				if (buffer)
+				{
+					unbindPeerBuffer(buffer);
+
+					ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+					if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::VBV)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					if (bindingInfo.bindAsVertexBuffer(slot))
+					{
+						bufferBindingInfos.push_back({ buffer, &bindingInfo });
+					}
+
+					vertexBufferResources[slot] = desc;
+
+					vertexBufferResourceValid |= bit;
+				}
+			}
 		}
 
 		commandList->setVertexBuffers(
@@ -320,7 +479,48 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::setIndexBuffer(const Resource::IndexBufferDesc& indexBuffer)
 	{
-		setResourceState(indexBuffer.transitionDesc);
+		//同一个 draw call 内不允许重复绑定索引缓冲
+		if (pendingBindIndexBuffer)
+		{
+			THROWLOG(LOGERROR() << "同一个 draw call 内重复绑定了索引缓冲！");
+		}
+
+		pendingBindIndexBuffer = true;
+
+		//用户重设了索引缓冲，不需要在 draw 前解绑
+		pendingResetIndexBuffer = false;
+
+		D3D12Resource::Buffer* const buffer = indexBuffer.transitionDesc.buffer;
+
+		if (buffer != indexBufferResource.buffer)
+		{
+			if (indexBufferResource.buffer)
+			{
+				indexBufferResource.buffer->getBindingInfo().resetCurrentUsage();
+
+				indexBufferResource = {};
+			}
+
+			if (buffer)
+			{
+				unbindPeerBuffer(buffer);
+
+				ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+				if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+				    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::IBV)
+				{
+					unbindResourceFromCurrentUsage(&bindingInfo);
+				}
+
+				if (bindingInfo.bindAsIndexBuffer())
+				{
+					bufferBindingInfos.push_back({ buffer, &bindingInfo });
+				}
+
+				indexBufferResource = indexBuffer.transitionDesc;
+			}
+		}
 
 		commandList->setIndexBuffer(&indexBuffer.ibv);
 	}
@@ -466,7 +666,8 @@ namespace Gear::Core
 
 		if (bufferBindingInfos.size())
 		{
-			THROWLOG(LOGERROR() << COLORIZEVAR(bufferBindingInfos) << "非空，是否未调用 draw/drawIndexed/dispatch ？");
+			THROWLOG(LOGERROR() << COLORIZEVAR(bufferBindingInfos)
+			                    << "非空，是否未调用 draw/drawIndexed/dispatch ？");
 		}
 
 		if (textureBindingInfos.size())
@@ -486,6 +687,62 @@ namespace Gear::Core
 		resetTrackedStates();
 
 		resetRootResources();
+
+		//索引缓冲不是根资源，由 IA 窗口状态单独管理，新的一帧命令列表重新录制
+		if (indexBufferResource.buffer)
+		{
+			indexBufferResource.buffer->getBindingInfo().resetCurrentUsage();
+
+			indexBufferResource = {};
+		}
+
+		pendingResetIndexBuffer = false;
+
+		pendingBindIndexBuffer = false;
+
+		//顶点缓冲不是根资源，由 IA 窗口状态单独管理，新的一帧命令列表重新录制
+		uint32_t vertexBufferValidMask = vertexBufferResourceValid;
+
+		while (vertexBufferValidMask)
+		{
+			const uint32_t slot = Utils::Math::bitScanForward(vertexBufferValidMask);
+
+			vertexBufferValidMask &= vertexBufferValidMask - 1u;
+
+			if (D3D12Resource::Buffer* const buffer = vertexBufferResources[slot].buffer)
+			{
+				buffer->getBindingInfo().unbindFromVertexBuffer(slot);
+			}
+
+			vertexBufferResources[slot] = {};
+		}
+
+		vertexBufferResourceValid = 0u;
+
+		pendingResetVertexBufferMask = 0u;
+
+		pendingBindVertexBufferMask = 0u;
+
+		//渲染目标不是根资源，由 OM 窗口状态单独管理，新的一帧命令列表重新录制
+		for (const auto& desc : renderTargetResources)
+		{
+			if (desc.texture)
+			{
+				desc.texture->getMipBindingInfo(desc.mipSlice).unbindFromRenderTarget();
+			}
+		}
+
+		renderTargetResources.clear();
+
+		//深度模板缓冲不是根资源，由 OM 窗口状态单独管理，新的一帧命令列表重新录制
+		if (depthStencilResource.texture)
+		{
+			depthStencilResource.texture->getMipBindingInfo(depthStencilResource.mipSlice).resetCurrentUsage();
+
+			depthStencilResource = {};
+		}
+
+		pendingBindRenderTarget = false;
 
 		renderTargetHandles.clear();
 
@@ -871,16 +1128,6 @@ namespace Gear::Core
 		commandList->trackAndSetResourceState(desc.texture, desc.mipSlice, D3D12_RESOURCE_STATE_DEPTH_WRITE);
 	}
 
-	void GraphicsCommandExecuter::setResourceState(const Resource::VertexBufferDesc::TransitionDesc& desc)
-	{
-		commandList->trackAndSetResourceState(desc.buffer, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
-	}
-
-	void GraphicsCommandExecuter::setResourceState(const Resource::IndexBufferDesc::TransitionDesc& desc)
-	{
-		commandList->trackAndSetResourceState(desc.buffer, D3D12_RESOURCE_STATE_INDEX_BUFFER);
-	}
-
 	void GraphicsCommandExecuter::setResourceState(const Resource::UnorderedAccessDesc::TransitionDesc& desc)
 	{
 		if (desc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
@@ -933,6 +1180,52 @@ namespace Gear::Core
 		commandList->flushResourceBarriers();
 
 		flushRootConstantBufferDescs<true>();
+
+		//本批次用户没有重新设置索引缓冲，draw 前必须解绑当前绑定的索引缓冲
+		if (pendingResetIndexBuffer)
+		{
+			commandList->setIndexBuffer(nullptr);
+
+			pendingResetIndexBuffer = false;
+		}
+
+		pendingBindIndexBuffer = false;
+
+		//本批次用户没有重新设置这些槽位的顶点缓冲，draw 前必须解绑
+		if (pendingResetVertexBufferMask)
+		{
+			static const D3D12_VERTEX_BUFFER_VIEW
+				nullVertexBufferViews[D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT] = {};
+
+			//把连续的槽位合并成一次调用
+			uint32_t mask = pendingResetVertexBufferMask;
+
+			while (mask)
+			{
+				const uint32_t startSlot = Utils::Math::bitScanForward(mask);
+
+				uint32_t numViews = 1u;
+
+				while (startSlot + numViews < D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT &&
+				       (mask & (1u << (startSlot + numViews))))
+				{
+					numViews++;
+				}
+
+				commandList->setVertexBuffers(startSlot, numViews, nullVertexBufferViews);
+
+				for (uint32_t slot = startSlot; slot < startSlot + numViews; slot++)
+				{
+					mask &= ~(1u << slot);
+				}
+			}
+
+			pendingResetVertexBufferMask = 0u;
+		}
+
+		pendingBindVertexBufferMask = 0u;
+
+		pendingBindRenderTarget = false;
 
 		flushRenderTargetClearDescs();
 
@@ -1100,6 +1393,8 @@ namespace Gear::Core
 
 		if (buffer)
 		{
+			unbindPeerBuffer(buffer);
+
 			ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
 
 			if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
@@ -1131,6 +1426,8 @@ namespace Gear::Core
 		//索引表本身也是绑定在根常量缓冲槽位上的资源
 		if (D3D12Resource::Buffer* const cbuffer = desc.cbufferTransitionDesc.buffer)
 		{
+			unbindPeerBuffer(cbuffer);
+
 			ShaderBindingInfo& bindingInfo = cbuffer->getBindingInfo();
 
 			if (bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
@@ -1154,8 +1451,7 @@ namespace Gear::Core
 
 		for (uint64_t descIndex = 0; descIndex < numResourceDescs; descIndex++)
 		{
-			bindIndexedResource<ShaderBindingSource::IndexTable>(
-				shaderType, 0u, resourceDescs[descIndex]);
+			bindIndexedResource<ShaderBindingSource::IndexTable>(shaderType, 0u, resourceDescs[descIndex]);
 		}
 	}
 
@@ -1217,9 +1513,95 @@ namespace Gear::Core
 		}
 	}
 
+	void GraphicsCommandExecuter::unbindPeerBuffer(D3D12Resource::Buffer* const buffer)
+	{
+		if (buffer->getPeer() == nullptr)
+		{
+			return;
+		}
+
+		D3D12Resource::Buffer* const peerBuffer = buffer->getPeer();
+
+		ShaderBindingInfo& peerBindingInfo = peerBuffer->getBindingInfo();
+
+		//如果同伴的当前用途为 UAV，那么得将其从已登记的着色器资源中移除
+		if (peerBindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+		    peerBindingInfo.getCurrentUsage() == ShaderBindingInfo::Usage::UAV)
+		{
+			unbindResourceFromCurrentUsage(&peerBindingInfo);
+		}
+
+		//清除同伴关系
+		buffer->setPeer(nullptr);
+
+		peerBuffer->setPeer(nullptr);
+	}
+
+	void GraphicsCommandExecuter::unbindAllMipBindingInfo(D3D12Resource::Texture* const texture)
+	{
+		if (texture->getMipLevels() <= 1)
+		{
+			return;
+		}
+
+		ShaderBindingInfo& allBindingInfo = texture->getAllBindingInfo();
+
+		//当 texture 的 miplevel 大于 1 时，如果全绑定信息有当前的用法，那么它的用法一定为 SRV，且所有 mipslice 的当前用法也一定为 SRV
+		//因此先将所有 mip 从全绑定信息绑定的槽位上解绑，然后再解绑全绑定信息
+		if (allBindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE)
+		{
+			//全绑定信息可能被索引表索引，交给 unbindRootConstantBuffer 统一解绑
+			uint8_t indexTableMask = allBindingInfo.getIndexTableMask();
+
+			while (indexTableMask)
+			{
+				const uint32_t shaderIndex = Utils::Math::bitScanForward(indexTableMask);
+
+				indexTableMask &= indexTableMask - 1u;
+
+				unbindRootConstantBuffer(static_cast<D3D12Core::ShaderType>(shaderIndex));
+			}
+
+			for (uint32_t shaderIndex = 0;
+			     shaderIndex < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT);
+			     shaderIndex++)
+			{
+				const uint32_t slotMask =
+					allBindingInfo.getSlotMask(static_cast<D3D12Core::ShaderType>(shaderIndex));
+
+				for (uint32_t mip = 0; mip < texture->getMipLevels(); mip++)
+				{
+					ShaderBindingInfo& mipInfo = texture->getMipBindingInfo(mip);
+
+					const bool enqueue = mipInfo.unbindFromRootConstantSlotMask(
+						static_cast<D3D12Core::ShaderType>(shaderIndex), slotMask);
+
+					if (enqueue)
+					{
+						checkBindingInfos.push_back(&mipInfo);
+					}
+				}
+			}
+
+			unbindResourceFromCurrentUsage(&allBindingInfo);
+		}
+	}
+
 	void GraphicsCommandExecuter::unbindResourceFromCurrentUsage(ShaderBindingInfo* const bindingInfo)
 	{
 		const ShaderBindingInfo::Usage currentUsage = bindingInfo->getCurrentUsage();
+
+		//RTV 的解绑只能在 setRenderTargets 中进行
+		if (currentUsage == ShaderBindingInfo::Usage::RTV)
+		{
+			THROWLOG(LOGERROR() << "当前资源正作为渲染目标使用，必须先在 setRenderTargets 中解绑！");
+		}
+
+		//DSV 的解绑只能在 setRenderTargets 中进行
+		if (currentUsage == ShaderBindingInfo::Usage::DSV)
+		{
+			THROWLOG(LOGERROR() << "当前资源正作为深度模板缓冲使用，必须先在 setRenderTargets 中解绑！");
+		}
 
 		//先解除索引表的绑定
 		//再解除根常量资源的绑定
@@ -1268,6 +1650,27 @@ namespace Gear::Core
 					unbindRootConstantBuffer(static_cast<D3D12Core::ShaderType>(otherShaderIndex));
 				}
 			}
+		}
+
+		//IBV 不需要任何 MASK，resetCurrentUsage 就行
+		if (currentUsage == ShaderBindingInfo::Usage::IBV)
+		{
+			//当前绑定的索引缓冲将被用作别的用途，本批次用户没有重新设置索引缓冲的话
+			//draw 前必须调用 D3D12 API 解绑
+			indexBufferResource = {};
+
+			pendingResetIndexBuffer = true;
+		}
+
+		if (currentUsage == ShaderBindingInfo::Usage::VBV)
+		{
+			const uint32_t vertexBufferMask = bindingInfo->unbindFromVertexBuffer();
+
+			//当前绑定的顶点缓冲将被用作别的用途，本批次用户没有重新设置这些槽位的话
+			//draw 前必须调用 D3D12 API 解绑
+			pendingResetVertexBufferMask |= vertexBufferMask;
+
+			vertexBufferResourceValid &= ~vertexBufferMask;
 		}
 
 		bindingInfo->resetCurrentUsage();

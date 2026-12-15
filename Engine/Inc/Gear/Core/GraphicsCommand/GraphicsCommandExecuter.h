@@ -303,10 +303,6 @@ namespace Gear::Core
 
 		void setResourceState(const Resource::DepthStencilDesc::TransitionDesc& desc);
 
-		void setResourceState(const Resource::VertexBufferDesc::TransitionDesc& desc);
-
-		void setResourceState(const Resource::IndexBufferDesc::TransitionDesc& desc);
-
 		void setResourceState(const Resource::UnorderedAccessDesc::TransitionDesc& desc);
 
 		void prepareDrawCallResources();
@@ -342,6 +338,12 @@ namespace Gear::Core
 		                            const Resource::IndexTableDesc::TransitionDesc& desc);
 
 		void unbindRootConstantBuffer(const D3D12Core::ShaderType shaderType);
+
+		//解除 texture 的全 mip 绑定，用于将某个 mip 改作 SRV 以外的用途
+		void unbindAllMipBindingInfo(D3D12Resource::Texture* const texture);
+
+		//解除 buffer 的同伴关系，并将同伴从 UAV 用途上解绑
+		void unbindPeerBuffer(D3D12Resource::Buffer* const buffer);
 
 		void unbindResourceFromCurrentUsage(D3D12Resource::ShaderBindingInfo* const bindingInfo);
 
@@ -380,6 +382,21 @@ namespace Gear::Core
 		uint64_t pendingBindGraphicsRootCBVMask = 0ull;
 
 		uint64_t pendingBindComputeRootCBVMask = 0ull;
+
+		//记录是否真的要在 draw 之前重置索引缓冲
+		bool pendingResetIndexBuffer = false;
+
+		//一个批次内不允许重复设置索引缓冲
+		bool pendingBindIndexBuffer = false;
+
+		//记录是否真的要在 draw 之前重置顶点缓冲，一个 bit 对应一个槽位
+		uint32_t pendingResetVertexBufferMask = 0u;
+
+		//一个批次内不允许重复设置同一个槽位的顶点缓冲
+		uint32_t pendingBindVertexBufferMask = 0u;
+
+		//一个批次内只允许设置一次渲染目标
+		bool pendingBindRenderTarget = false;
 
 		//以下是用于每次draw call或dispatch call的临时资源
 
@@ -479,6 +496,19 @@ namespace Gear::Core
 
 		//记录每个着色器阶段的根常量缓冲是否被使用
 		uint8_t rootConstantBufferResourceValid = 0u;
+
+		Resource::IndexBufferDesc::TransitionDesc indexBufferResource;
+
+		Resource::VertexBufferDesc::TransitionDesc
+			vertexBufferResources[D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT] = {};
+
+		uint32_t vertexBufferResourceValid = 0u;
+
+		Utils::StaticVector<Resource::RenderTargetDesc::TransitionDesc,
+		                    D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
+			renderTargetResources{ TOSTRING(renderTargetResources) };
+
+		Resource::DepthStencilDesc::TransitionDesc depthStencilResource = {};
 	};
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -697,8 +727,8 @@ namespace Gear::Core
 
 			if ((pendingBindComputeRootCBVMask & bit) != 0ull)
 			{
-				THROWLOG(LOGERROR() << "同一个 dispatch call 内重复绑定了根参数索引为"
-				                    << rootParameterIndex << "的常量缓冲！");
+				THROWLOG(LOGERROR() << "同一个 dispatch call 内重复绑定了根参数索引为" << rootParameterIndex
+				                    << "的常量缓冲！");
 			}
 
 			pendingBindComputeRootCBVMask |= bit;
@@ -781,32 +811,15 @@ namespace Gear::Core
 	{
 		if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::CBV)
 		{
-			const D3D12Resource::ShaderBindingInfo::Usage targetUsage = D3D12Resource::ShaderBindingInfo::Usage::CBV;
+			const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
+				D3D12Resource::ShaderBindingInfo::Usage::CBV;
 
 			D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
 
 			//作为 CBV 使用的话，buffer 有可能为 nullptr
 			if (buffer)
 			{
-				if (buffer->getPeer())
-				{
-					D3D12Resource::Buffer* const peerBuffer = buffer->getPeer();
-
-					D3D12Resource::ShaderBindingInfo& peerBindingInfo = peerBuffer->getBindingInfo();
-
-					//这里判断有点冗余，先保留这个判断语句
-					//如果使用者的当前用途为 UAV，那么得将其从已登记的着色器资源中移除
-					if (peerBindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
-					    peerBindingInfo.getCurrentUsage() != targetUsage)
-					{
-						unbindResourceFromCurrentUsage(&peerBindingInfo);
-					}
-
-					// 清除同伴关系
-					buffer->setPeer(nullptr);
-
-					peerBuffer->setPeer(nullptr);
-				}
+				unbindPeerBuffer(buffer);
 
 				D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
 
@@ -835,32 +848,15 @@ namespace Gear::Core
 		}
 		else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::SRV)
 		{
-			const D3D12Resource::ShaderBindingInfo::Usage targetUsage = D3D12Resource::ShaderBindingInfo::Usage::SRV;
+			const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
+				D3D12Resource::ShaderBindingInfo::Usage::SRV;
 
 			if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
 			{
 				D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
 
 				//当 buffer 作为 SRV 被使用时，如果它有同伴，就意味着它要不是 buffer 要不就是 counter buffer，且两个 buffer 的当前用途都为 UAV
-				if (buffer->getPeer())
-				{
-					D3D12Resource::Buffer* const peerBuffer = buffer->getPeer();
-
-					D3D12Resource::ShaderBindingInfo& peerBindingInfo = peerBuffer->getBindingInfo();
-
-					//这里判断有点冗余，先保留这个判断语句
-					//如果使用者的当前用途为 UAV，那么得将其从已登记的着色器资源中移除
-					if (peerBindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
-					    peerBindingInfo.getCurrentUsage() != targetUsage)
-					{
-						unbindResourceFromCurrentUsage(&peerBindingInfo);
-					}
-
-					// 清除同伴关系
-					buffer->setPeer(nullptr);
-
-					peerBuffer->setPeer(nullptr);
-				}
+				unbindPeerBuffer(buffer);
 
 				D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
 
@@ -898,9 +894,11 @@ namespace Gear::Core
 					{
 						for (uint32_t mipSlice = 0; mipSlice < texture->getMipLevels(); mipSlice++)
 						{
-							D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
+							D3D12Resource::ShaderBindingInfo& bindingInfo =
+								texture->getMipBindingInfo(mipSlice);
 
-							if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+							if (bindingInfo.getCurrentUsage() !=
+							        D3D12Resource::ShaderBindingInfo::Usage::NONE &&
 							    bindingInfo.getCurrentUsage() != targetUsage)
 							{
 								unbindResourceFromCurrentUsage(&bindingInfo);
@@ -910,7 +908,8 @@ namespace Gear::Core
 
 							if constexpr (Source == ShaderBindingSource::RootConstantSlot)
 							{
-								enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+								enqueue =
+									bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
 							}
 							else
 							{
@@ -952,7 +951,8 @@ namespace Gear::Core
 				}
 				else
 				{
-					D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(targetMipslice);
+					D3D12Resource::ShaderBindingInfo& bindingInfo =
+						texture->getMipBindingInfo(targetMipslice);
 
 					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
 					    bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::SRV)
@@ -980,7 +980,8 @@ namespace Gear::Core
 		}
 		else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV)
 		{
-			const D3D12Resource::ShaderBindingInfo::Usage targetUsage = D3D12Resource::ShaderBindingInfo::Usage::UAV;
+			const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
+				D3D12Resource::ShaderBindingInfo::Usage::UAV;
 
 			if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
 			{
@@ -1052,39 +1053,7 @@ namespace Gear::Core
 			{
 				D3D12Resource::Texture* const texture = desc.textureDesc.texture;
 
-				if (texture->getMipLevels() > 1)
-				{
-					D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getAllBindingInfo();
-
-					//当 texture 的 miplevel 大于 1 时，如果全绑定信息有当前的用法，那么它的用法一定为 SRV，且所有 mipslice 的当前用法也一定为 SRV
-					//因此先将所有 mip 从全绑定信息绑定的槽位上解绑，然后再解绑全绑定信息
-					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
-					    bindingInfo.getCurrentUsage() != targetUsage)
-					{
-						for (uint32_t shaderIndex = 0;
-						     shaderIndex < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT);
-						     shaderIndex++)
-						{
-							const uint32_t slotMask =
-								bindingInfo.getSlotMask(static_cast<D3D12Core::ShaderType>(shaderIndex));
-
-							for (uint32_t mip = 0; mip < texture->getMipLevels(); mip++)
-							{
-								D3D12Resource::ShaderBindingInfo& mipInfo = texture->getMipBindingInfo(mip);
-
-								const bool enqueue = mipInfo.unbindFromRootConstantSlotMask(
-									static_cast<D3D12Core::ShaderType>(shaderIndex), slotMask);
-
-								if (enqueue)
-								{
-									checkBindingInfos.push_back(&mipInfo);
-								}
-							}
-						}
-
-						unbindResourceFromCurrentUsage(&bindingInfo);
-					}
-				}
+				unbindAllMipBindingInfo(texture);
 
 				const uint32_t targetMipslice = desc.textureDesc.mipSlice;
 
@@ -1116,10 +1085,9 @@ namespace Gear::Core
 	}
 
 	template<GraphicsCommandExecuter::ShaderBindingSource Source>
-	inline bool GraphicsCommandExecuter::unbindBindingInfo(
-		const D3D12Core::ShaderType shaderType,
-		const uint32_t slot,
-		D3D12Resource::ShaderBindingInfo& bindingInfo)
+	inline bool GraphicsCommandExecuter::unbindBindingInfo(const D3D12Core::ShaderType shaderType,
+	                                                       const uint32_t slot,
+	                                                       D3D12Resource::ShaderBindingInfo& bindingInfo)
 	{
 		if constexpr (Source == ShaderBindingSource::RootConstantSlot)
 		{
@@ -1167,8 +1135,7 @@ namespace Gear::Core
 			}
 			else
 			{
-				D3D12Resource::ShaderBindingInfo& bindingInfo =
-					texture->getMipBindingInfo(mipSlice);
+				D3D12Resource::ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
 
 				if (unbindBindingInfo<Source>(shaderType, slot, bindingInfo))
 				{
@@ -1201,6 +1168,9 @@ namespace Gear::Core
 					checkBindingInfos.push_back(&bindingInfo);
 				}
 			}
+
+			//Peer 残留没关系，下次用作 UAV 时无影响，用于其它用途时有 unbindPeerBuffer 逻辑，会直接解绑同伴关系
+
 		}
 	}
 }

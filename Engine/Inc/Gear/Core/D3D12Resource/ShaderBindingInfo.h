@@ -24,7 +24,11 @@ namespace Gear::Core::D3D12Resource
 			NONE = 0,
 			SRV = 1,
 			UAV = 2,
-			CBV = 4
+			CBV = 4,
+			IBV = 8,
+			VBV = 16,
+			RTV = 32,
+			DSV = 64
 		};
 
 		//从某个着色器的根常量上解绑，并返回需要重置的槽位掩码
@@ -51,6 +55,15 @@ namespace Gear::Core::D3D12Resource
 		//从某个着色器的索引表解绑
 		bool unbindFromIndexTable(const D3D12Core::ShaderType shaderType);
 
+		//从所有着色器的顶点缓冲上解绑，并返回需要重置的槽位掩码
+		uint32_t unbindFromVertexBuffer();
+
+		//从某个着色器的顶点缓冲上解绑
+		void unbindFromVertexBuffer(const uint32_t slot);
+
+		//从渲染目标上解绑
+		void unbindFromRenderTarget();
+
 		//设置目标用途
 		//会一并检测是否有冲突
 		bool setTargetUsage(const Usage usage);
@@ -65,6 +78,18 @@ namespace Gear::Core::D3D12Resource
 
 		//调用这个方法前应检查资源当前的用途，如果当前的用途不是 usage 那么必须先解绑
 		bool bindAsIndexTableResource(const D3D12Core::ShaderType shaderType, const Usage usage);
+
+		//调用这个方法前应检查资源当前的用途，如果当前的用途不是 IBV 那么必须先解绑
+		bool bindAsIndexBuffer();
+
+		//调用这个方法前应检查资源当前的用途，如果当前的用途不是 VBV 那么必须先解绑
+		bool bindAsVertexBuffer(const uint32_t slot);
+
+		//调用这个方法前应检查资源当前的用途，如果当前的用途不是 RTV 那么必须先解绑
+		bool bindAsRenderTarget(const uint32_t slot);
+
+		//调用这个方法前应检查资源当前的用途，如果当前的用途不是 DSV 那么必须先解绑
+		bool bindAsDepthStencil();
 
 		//检查是否还有任何绑定，如没有则重置当前用法
 		void checkAnyBinding();
@@ -93,6 +118,8 @@ namespace Gear::Core::D3D12Resource
 		//顺序为 V H D G P C A M
 		uint32_t slotMask[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
 
+		uint32_t vertexBufferMask = 0;
+
 		//当前用法
 		Usage currentUsage = Usage::NONE;
 
@@ -105,6 +132,8 @@ namespace Gear::Core::D3D12Resource
 		//从低位到高位分别为 V H D G P C A M
 		//用法为 CBV/SRV/UAV 时，资源可能被索引表索引
 		uint8_t indexTableMask = 0;
+
+		uint8_t renderTargetMask = 0;
 
 		//是否在检查列表中
 		bool inCheckList = false;

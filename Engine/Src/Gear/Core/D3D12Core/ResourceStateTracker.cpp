@@ -6,7 +6,7 @@ namespace Gear::Core::D3D12Core
 	                                                    const uint32_t mipslice,
 	                                                    const uint32_t state)
 	{
-		if (texture->getStateTracking())
+		if (texture && texture->getStateTracking())
 		{
 			pushResourceToTrackList(texture);
 

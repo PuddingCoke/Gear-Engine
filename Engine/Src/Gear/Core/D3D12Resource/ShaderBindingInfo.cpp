@@ -97,6 +97,42 @@ namespace Gear::Core::D3D12Resource
 		return false;
 	}
 
+	uint32_t ShaderBindingInfo::unbindFromVertexBuffer()
+	{
+		const uint32_t mask = vertexBufferMask;
+
+		vertexBufferMask = 0;
+
+		return mask;
+	}
+
+	void ShaderBindingInfo::unbindFromVertexBuffer(const uint32_t slot)
+	{
+		if (!vertexBufferMask)
+		{
+			return;
+		}
+
+		vertexBufferMask &= ~(1u << slot);
+
+		if (!vertexBufferMask)
+		{
+			resetCurrentUsage();
+		}
+	}
+
+	void ShaderBindingInfo::unbindFromRenderTarget()
+	{
+		if (!renderTargetMask)
+		{
+			return;
+		}
+
+		renderTargetMask = 0;
+
+		resetCurrentUsage();
+	}
+
 	bool ShaderBindingInfo::setTargetUsage(const Usage usage)
 	{
 		if (usage == Usage::NONE)
@@ -225,6 +261,76 @@ namespace Gear::Core::D3D12Resource
 		return false;
 	}
 
+	bool ShaderBindingInfo::bindAsIndexBuffer()
+	{
+		if (currentUsage != Usage::NONE && currentUsage != Usage::IBV)
+		{
+			THROWLOG(LOGERROR() << "切换资源的用途前，必须先解除当前用途");
+		}
+
+		const bool enqueue = setTargetUsage(Usage::IBV);
+
+		return enqueue;
+	}
+
+	bool ShaderBindingInfo::bindAsVertexBuffer(const uint32_t slot)
+	{
+		if (currentUsage != Usage::NONE && currentUsage != Usage::VBV)
+		{
+			THROWLOG(LOGERROR() << "切换资源的用途前，必须先解除当前用途");
+		}
+
+		if (!(vertexBufferMask & (1u << slot)))
+		{
+			const bool enqueue = setTargetUsage(Usage::VBV);
+
+			vertexBufferMask |= (1u << slot);
+
+			return enqueue;
+		}
+
+		return false;
+	}
+
+	bool ShaderBindingInfo::bindAsRenderTarget(const uint32_t slot)
+	{
+		if (currentUsage != Usage::NONE && currentUsage != Usage::RTV)
+		{
+			THROWLOG(LOGERROR() << "切换资源的用途前，必须先解除当前用途");
+		}
+
+		const uint8_t bit = static_cast<uint8_t>(1u << slot);
+
+		//同一个渲染目标不能绑定到不同的槽位
+		if (renderTargetMask & static_cast<uint8_t>(~bit))
+		{
+			THROWLOG(LOGERROR() << "不能将相同的渲染目标绑定到不同的槽位！");
+		}
+
+		if (!(renderTargetMask & bit))
+		{
+			const bool enqueue = setTargetUsage(Usage::RTV);
+
+			renderTargetMask |= bit;
+
+			return enqueue;
+		}
+
+		return false;
+	}
+
+	bool ShaderBindingInfo::bindAsDepthStencil()
+	{
+		if (currentUsage != Usage::NONE && currentUsage != Usage::DSV)
+		{
+			THROWLOG(LOGERROR() << "切换资源的用途前，必须先解除当前用途");
+		}
+
+		const bool enqueue = setTargetUsage(Usage::DSV);
+
+		return enqueue;
+	}
+
 	void ShaderBindingInfo::checkAnyBinding()
 	{
 		inCheckList = false;
@@ -286,7 +392,11 @@ namespace Gear::Core::D3D12Resource
 			mask = 0u;
 		}
 
+		vertexBufferMask = 0u;
+
 		constantBufferMask = 0u;
+
+		renderTargetMask = 0u;
 
 		indexTableMask = 0u;
 
@@ -332,6 +442,11 @@ namespace Gear::Core::D3D12Resource
 			}
 		}
 
+		//不检查 vertexBufferMask 因为顶点缓冲只需要一个 vertexBufferMask
+		//解绑的时候如果数值归零那么就可以直接重置用法
+		//也不检查 renderTargetMask 因为 RTV 由 setRenderTargets 一次性成批绑定和解绑
+		//解绑时直接调用 unbindFromRenderTarget 重置用法，不经过 checkAnyBinding
+
 		return false;
 	}
 
@@ -364,14 +479,26 @@ namespace Gear::Core::D3D12Resource
 				state |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 			}
 		}
+		else if (currentUsage == Usage::CBV || currentUsage == Usage::VBV)
+		{
+			state = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+		}
+		else if (currentUsage == Usage::IBV)
+		{
+			state = D3D12_RESOURCE_STATE_INDEX_BUFFER;
+		}
+		else if (currentUsage == Usage::RTV)
+		{
+			state = D3D12_RESOURCE_STATE_RENDER_TARGET;
+		}
+		else if (currentUsage == Usage::DSV)
+		{
+			state = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+		}
 		else if (currentUsage == Usage::UAV)
 		{
 			//由 GraphicsCommandExecuter 负责 UAV 的情况
 			state = D3D12_RESOURCE_STATE_UNKNOWN;
-		}
-		else if (currentUsage == Usage::CBV)
-		{
-			state = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
 		}
 		else
 		{
