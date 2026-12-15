@@ -376,6 +376,11 @@ namespace Gear::Core::D3D12Resource
 		return false;
 	}
 
+	void ShaderBindingInfo::clearDirtyMark()
+	{
+		inDirtyList = false;
+	}
+
 	void ShaderBindingInfo::resetCurrentUsage()
 	{
 		setCurrentUsage(Usage::NONE);
@@ -420,6 +425,16 @@ namespace Gear::Core::D3D12Resource
 	ShaderBindingInfo::Usage ShaderBindingInfo::getCurrentUsage() const
 	{
 		return currentUsage;
+	}
+
+	bool ShaderBindingInfo::isInPipeline() const
+	{
+		return currentUsage != Usage::NONE;
+	}
+
+	bool ShaderBindingInfo::isRootResource() const
+	{
+		return currentUsage == Usage::CBV || currentUsage == Usage::SRV || currentUsage == Usage::UAV;
 	}
 
 	void ShaderBindingInfo::setCurrentUsage(const Usage usage)

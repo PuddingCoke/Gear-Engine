@@ -162,6 +162,9 @@ namespace Gear::Core
 			//因此图形与计算两侧登记的着色器资源都要失效
 			resetRootResources();
 
+			//计算管线不经过 IA 与 OM 阶段，之前图形 pass 绑定的窗口状态登记全部失效
+			resetWindowStates();
+
 			if (!setComputeRootSignature(computeState->getRootSignature()))
 			{
 				//根签名没变，但新 pass 不应该继承上一条 pass 绑定的根常量缓冲
@@ -372,6 +375,22 @@ namespace Gear::Core
 	{
 		clearRenderTarget(desc, clearValue);
 
+		D3D12Resource::Texture* const texture = desc.transitionDesc.texture;
+
+		if (texture)
+		{
+			ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(desc.transitionDesc.mipSlice);
+
+			if (bindingInfo.isInPipeline() && bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::RTV)
+			{
+				if (bindingInfo.markDirty())
+				{
+					pushToDirtyList(
+						TextureBindingInfo{ texture, desc.transitionDesc.mipSlice, &bindingInfo });
+				}
+			}
+		}
+
 		setResourceState(desc.transitionDesc);
 
 		commandList->flushResourceBarriers();
@@ -391,6 +410,22 @@ namespace Gear::Core
 	                                                       const float depth,
 	                                                       const uint8_t stencil)
 	{
+		D3D12Resource::Texture* const texture = desc.transitionDesc.texture;
+
+		if (texture)
+		{
+			ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(desc.transitionDesc.mipSlice);
+
+			if (bindingInfo.isInPipeline() && bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::DSV)
+			{
+				if (bindingInfo.markDirty())
+				{
+					pushToDirtyList(
+						TextureBindingInfo{ texture, desc.transitionDesc.mipSlice, &bindingInfo });
+				}
+			}
+		}
+
 		setResourceState(desc.transitionDesc);
 
 		commandList->flushResourceBarriers();
@@ -616,6 +651,43 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
 	                                                   const float values[4])
 	{
+		if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
+		{
+			D3D12Resource::Buffer* const buffer = desc.transitionDesc.bufferDesc.buffer;
+
+			if (buffer)
+			{
+				ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+				if (bindingInfo.isInPipeline() && bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV)
+				{
+					if (bindingInfo.markDirty())
+					{
+						pushToDirtyList(BufferBindingInfo{ buffer, &bindingInfo });
+					}
+				}
+			}
+		}
+		else if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::TEXTURE)
+		{
+			D3D12Resource::Texture* const texture = desc.transitionDesc.textureDesc.texture;
+
+			if (texture)
+			{
+				const uint32_t mipSlice = desc.transitionDesc.textureDesc.mipSlice;
+
+				ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
+
+				if (bindingInfo.isInPipeline() && bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV)
+				{
+					if (bindingInfo.markDirty())
+					{
+						pushToDirtyList(TextureBindingInfo{ texture, mipSlice, &bindingInfo });
+					}
+				}
+			}
+		}
+
 		setResourceState(desc.transitionDesc);
 
 		commandList->flushTransitionResources();
@@ -635,6 +707,43 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
 	                                                   const uint32_t values[4])
 	{
+		if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
+		{
+			D3D12Resource::Buffer* const buffer = desc.transitionDesc.bufferDesc.buffer;
+
+			if (buffer)
+			{
+				ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+				if (bindingInfo.isInPipeline() && bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV)
+				{
+					if (bindingInfo.markDirty())
+					{
+						pushToDirtyList(BufferBindingInfo{ buffer, &bindingInfo });
+					}
+				}
+			}
+		}
+		else if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::TEXTURE)
+		{
+			D3D12Resource::Texture* const texture = desc.transitionDesc.textureDesc.texture;
+
+			if (texture)
+			{
+				const uint32_t mipSlice = desc.transitionDesc.textureDesc.mipSlice;
+
+				ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
+
+				if (bindingInfo.isInPipeline() && bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV)
+				{
+					if (bindingInfo.markDirty())
+					{
+						pushToDirtyList(TextureBindingInfo{ texture, mipSlice, &bindingInfo });
+					}
+				}
+			}
+		}
+
 		setResourceState(desc.transitionDesc);
 
 		commandList->flushTransitionResources();
@@ -688,61 +797,9 @@ namespace Gear::Core
 
 		resetRootResources();
 
-		//索引缓冲不是根资源，由 IA 窗口状态单独管理，新的一帧命令列表重新录制
-		if (indexBufferResource.buffer)
-		{
-			indexBufferResource.buffer->getBindingInfo().resetCurrentUsage();
-
-			indexBufferResource = {};
-		}
-
-		pendingResetIndexBuffer = false;
-
-		pendingBindIndexBuffer = false;
-
-		//顶点缓冲不是根资源，由 IA 窗口状态单独管理，新的一帧命令列表重新录制
-		uint32_t vertexBufferValidMask = vertexBufferResourceValid;
-
-		while (vertexBufferValidMask)
-		{
-			const uint32_t slot = Utils::Math::bitScanForward(vertexBufferValidMask);
-
-			vertexBufferValidMask &= vertexBufferValidMask - 1u;
-
-			if (D3D12Resource::Buffer* const buffer = vertexBufferResources[slot].buffer)
-			{
-				buffer->getBindingInfo().unbindFromVertexBuffer(slot);
-			}
-
-			vertexBufferResources[slot] = {};
-		}
-
-		vertexBufferResourceValid = 0u;
-
-		pendingResetVertexBufferMask = 0u;
-
-		pendingBindVertexBufferMask = 0u;
-
-		//渲染目标不是根资源，由 OM 窗口状态单独管理，新的一帧命令列表重新录制
-		for (const auto& desc : renderTargetResources)
-		{
-			if (desc.texture)
-			{
-				desc.texture->getMipBindingInfo(desc.mipSlice).unbindFromRenderTarget();
-			}
-		}
-
-		renderTargetResources.clear();
-
-		//深度模板缓冲不是根资源，由 OM 窗口状态单独管理，新的一帧命令列表重新录制
-		if (depthStencilResource.texture)
-		{
-			depthStencilResource.texture->getMipBindingInfo(depthStencilResource.mipSlice).resetCurrentUsage();
-
-			depthStencilResource = {};
-		}
-
-		pendingBindRenderTarget = false;
+		//索引缓冲、顶点缓冲、渲染目标、深度模板缓冲都不是根资源
+		//由 IA 与 OM 窗口状态单独管理，新的一帧命令列表重新录制
+		resetWindowStates();
 
 		renderTargetHandles.clear();
 
@@ -1002,18 +1059,102 @@ namespace Gear::Core
 
 		rootConstantBufferResourceValid = 0u;
 
-		//这些条目可能已经不在登记表里了，因此必须在这里彻底复位
+		//这些条目可能已经不在登记表里了，因此需要逐个检查是否还有绑定
 		for (D3D12Resource::ShaderBindingInfo* const bindingInfo : checkBindingInfos)
 		{
-			bindingInfo->reset();
+			bindingInfo->checkAnyBinding();
 		}
 
 		checkBindingInfos.clear();
 
-		//这些资源当前仍绑定着，已被上面的遍历复位，直接排空即可
+		//这些资源当前仍绑定着，已被上面的遍历复位，清掉 dirty 标记后直接排空即可
+		for (const BufferBindingInfo& binding : dirtyBufferBindingInfos)
+		{
+			binding.bindingInfo->clearDirtyMark();
+		}
+
 		dirtyBufferBindingInfos.clear();
 
+		for (const TextureBindingInfo& binding : dirtyTextureBindingInfos)
+		{
+			binding.bindingInfo->clearDirtyMark();
+		}
+
 		dirtyTextureBindingInfos.clear();
+	}
+
+	void GraphicsCommandExecuter::resetWindowStates()
+	{
+		//解除并排空索引缓冲
+		if (indexBufferResource.buffer)
+		{
+			indexBufferResource.buffer->getBindingInfo().resetCurrentUsage();
+
+			indexBufferResource = {};
+		}
+
+		pendingResetIndexBuffer = false;
+
+		pendingBindIndexBuffer = false;
+
+		//解除并排空顶点缓冲
+		uint32_t vertexBufferValidMask = vertexBufferResourceValid;
+
+		while (vertexBufferValidMask)
+		{
+			const uint32_t slot = Utils::Math::bitScanForward(vertexBufferValidMask);
+
+			vertexBufferValidMask &= vertexBufferValidMask - 1u;
+
+			if (D3D12Resource::Buffer* const buffer = vertexBufferResources[slot].buffer)
+			{
+				buffer->getBindingInfo().unbindFromVertexBuffer(slot);
+			}
+
+			vertexBufferResources[slot] = {};
+		}
+
+		vertexBufferResourceValid = 0u;
+
+		pendingResetVertexBufferMask = 0u;
+
+		pendingBindVertexBufferMask = 0u;
+
+		//解除并排空渲染目标
+		for (const auto& desc : renderTargetResources)
+		{
+			if (desc.texture)
+			{
+				desc.texture->getMipBindingInfo(desc.mipSlice).unbindFromRenderTarget();
+			}
+		}
+
+		renderTargetResources.clear();
+
+		//解除深度模板缓冲
+		if (depthStencilResource.texture)
+		{
+			depthStencilResource.texture->getMipBindingInfo(depthStencilResource.mipSlice).resetCurrentUsage();
+
+			depthStencilResource = {};
+		}
+
+		pendingBindRenderTarget = false;
+
+		//窗口状态已解绑，清掉 dirty 标记后排空窗口 dirty 列表
+		for (const BufferBindingInfo& binding : dirtyWindowBufferBindingInfos)
+		{
+			binding.bindingInfo->clearDirtyMark();
+		}
+
+		dirtyWindowBufferBindingInfos.clear();
+
+		for (const TextureBindingInfo& binding : dirtyWindowTextureBindingInfos)
+		{
+			binding.bindingInfo->clearDirtyMark();
+		}
+
+		dirtyWindowTextureBindingInfos.clear();
 	}
 
 	void GraphicsCommandExecuter::flushRenderTargetClearDescs()
@@ -1814,6 +1955,36 @@ namespace Gear::Core
 			}
 
 			dirtyTextureBindingInfos.clear();
+		}
+
+		if (dirtyWindowBufferBindingInfos.size())
+		{
+			for (const auto& binding : dirtyWindowBufferBindingInfos)
+			{
+				const uint32_t targetState = binding.bindingInfo->getRebindState();
+
+				if (targetState != D3D12Resource::D3D12_RESOURCE_STATE_UNKNOWN)
+				{
+					commandList->trackAndSetResourceState(binding.buffer, targetState);
+				}
+			}
+
+			dirtyWindowBufferBindingInfos.clear();
+		}
+
+		if (dirtyWindowTextureBindingInfos.size())
+		{
+			for (const auto& binding : dirtyWindowTextureBindingInfos)
+			{
+				const uint32_t targetState = binding.bindingInfo->getRebindState();
+
+				if (targetState != D3D12Resource::D3D12_RESOURCE_STATE_UNKNOWN)
+				{
+					commandList->trackAndSetResourceState(binding.texture, binding.mipslice, targetState);
+				}
+			}
+
+			dirtyWindowTextureBindingInfos.clear();
 		}
 
 		if (bufferBindingInfos.size())

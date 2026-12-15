@@ -102,6 +102,8 @@ namespace Gear::Core::D3D12Resource
 
 		bool markDirty();
 
+		void clearDirtyMark();
+
 		void resetCurrentUsage();
 
 		void reset();
@@ -111,6 +113,12 @@ namespace Gear::Core::D3D12Resource
 		uint8_t getIndexTableMask() const;
 
 		Usage getCurrentUsage() const;
+
+		//判断资源当前是否有用途，即是否在管线上被使用
+		bool isInPipeline() const;
+
+		//判断资源当前的用途是否为根资源（CBV、SRV、UAV）
+		bool isRootResource() const;
 
 	private:
 

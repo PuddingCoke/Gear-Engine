@@ -17,6 +17,8 @@
 
 #include <Gear/Core/FMT.h>
 
+#include <type_traits>
+
 namespace Gear::Core
 {
 	CREATESAFETYPE(GraphicsCommandExecuter);
@@ -257,6 +259,9 @@ namespace Gear::Core
 		//清空所有着色器阶段登记的根资源
 		void resetRootResources();
 
+		//解绑并排空 IA 与 OM 窗口状态的登记，不调用 D3D12 的解绑 API
+		void resetWindowStates();
+
 		//着色器资源的绑定目标：根常量槽位 或 索引表
 		enum class ShaderBindingSource
 		{
@@ -344,6 +349,10 @@ namespace Gear::Core
 
 		//解除 buffer 的同伴关系，并将同伴从 UAV 用途上解绑
 		void unbindPeerBuffer(D3D12Resource::Buffer* const buffer);
+
+		//把需要恢复状态的绑定信息放入对应的 dirty 列表
+		template<typename T>
+		void pushToDirtyList(const T& t);
 
 		void unbindResourceFromCurrentUsage(D3D12Resource::ShaderBindingInfo* const bindingInfo);
 
@@ -473,6 +482,10 @@ namespace Gear::Core
 		std::vector<TextureBindingInfo> dirtyTextureBindingInfos;
 
 		std::vector<BufferBindingInfo> dirtyBufferBindingInfos;
+
+		std::vector<TextureBindingInfo> dirtyWindowTextureBindingInfos;
+
+		std::vector<BufferBindingInfo> dirtyWindowBufferBindingInfos;
 
 		std::vector<TextureBindingInfo> textureBindingInfos;
 
@@ -809,81 +822,127 @@ namespace Gear::Core
 		const uint32_t slot,
 		const Resource::ShaderResourceDesc::TransitionDesc& desc)
 	{
-		if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::CBV)
+		if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
 		{
-			const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
-				D3D12Resource::ShaderBindingInfo::Usage::CBV;
-
-			D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
-
-			//作为 CBV 使用的话，buffer 有可能为 nullptr
-			if (buffer)
+			if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::CBV ||
+			    desc.state == Resource::ShaderResourceDesc::TransitionDesc::SRV)
 			{
-				unbindPeerBuffer(buffer);
+				const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
+					desc.state == Resource::ShaderResourceDesc::TransitionDesc::CBV ?
+						D3D12Resource::ShaderBindingInfo::Usage::CBV :
+						D3D12Resource::ShaderBindingInfo::Usage::SRV;
 
-				D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+				D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
 
-				if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
-				    bindingInfo.getCurrentUsage() != targetUsage)
+				//作为 CBV 使用的话，buffer 有可能为 nullptr
+				if (buffer)
 				{
-					unbindResourceFromCurrentUsage(&bindingInfo);
+					//如果 buffer 有同伴，就意味着它要不是 buffer 要不就是 counter buffer，且两个 buffer 的当前用途都为 UAV
+					unbindPeerBuffer(buffer);
+
+					D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					bool enqueue = false;
+
+					if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+					{
+						enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+					}
+					else
+					{
+						enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+					}
+
+					if (enqueue)
+					{
+						bufferBindingInfos.push_back({ buffer, &bindingInfo });
+					}
+				}
+			}
+			else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV)
+			{
+				const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
+					D3D12Resource::ShaderBindingInfo::Usage::UAV;
+
+				D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+
+				D3D12Resource::Buffer* const counterBuffer = desc.bufferDesc.counterBuffer;
+
+				if (buffer)
+				{
+					D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
+
+					bool enqueue = false;
+
+					if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+					{
+						enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+					}
+					else
+					{
+						enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+					}
+
+					if (enqueue)
+					{
+						bufferBindingInfos.push_back({ buffer, &bindingInfo });
+					}
+
+					if (counterBuffer)
+					{
+						buffer->setPeer(counterBuffer);
+
+						counterBuffer->setPeer(buffer);
+					}
 				}
 
-				bool enqueue = false;
+				if (counterBuffer)
+				{
+					D3D12Resource::ShaderBindingInfo& bindingInfo = counterBuffer->getBindingInfo();
 
-				if constexpr (Source == ShaderBindingSource::RootConstantSlot)
-				{
-					enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
-				}
-				else
-				{
-					enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
-				}
+					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != targetUsage)
+					{
+						unbindResourceFromCurrentUsage(&bindingInfo);
+					}
 
-				if (enqueue)
-				{
-					bufferBindingInfos.push_back({ buffer, &bindingInfo });
+					bool enqueue = false;
+
+					if constexpr (Source == ShaderBindingSource::RootConstantSlot)
+					{
+						enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
+					}
+					else
+					{
+						enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
+					}
+
+					if (enqueue)
+					{
+						bufferBindingInfos.push_back({ counterBuffer, &bindingInfo });
+					}
 				}
 			}
 		}
-		else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::SRV)
+		else if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
 		{
-			const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
-				D3D12Resource::ShaderBindingInfo::Usage::SRV;
-
-			if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
+			if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::SRV)
 			{
-				D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+				const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
+					D3D12Resource::ShaderBindingInfo::Usage::SRV;
 
-				//当 buffer 作为 SRV 被使用时，如果它有同伴，就意味着它要不是 buffer 要不就是 counter buffer，且两个 buffer 的当前用途都为 UAV
-				unbindPeerBuffer(buffer);
-
-				D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
-
-				if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
-				    bindingInfo.getCurrentUsage() != targetUsage)
-				{
-					unbindResourceFromCurrentUsage(&bindingInfo);
-				}
-
-				bool enqueue = false;
-
-				if constexpr (Source == ShaderBindingSource::RootConstantSlot)
-				{
-					enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
-				}
-				else
-				{
-					enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
-				}
-
-				if (enqueue)
-				{
-					bufferBindingInfos.push_back({ buffer, &bindingInfo });
-				}
-			}
-			else if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
-			{
 				D3D12Resource::Texture* const texture = desc.textureDesc.texture;
 
 				const uint32_t targetMipslice = desc.textureDesc.mipSlice;
@@ -977,80 +1036,11 @@ namespace Gear::Core
 					}
 				}
 			}
-		}
-		else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV)
-		{
-			const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
-				D3D12Resource::ShaderBindingInfo::Usage::UAV;
-
-			if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
+			else if (desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV)
 			{
-				D3D12Resource::Buffer* const buffer = desc.bufferDesc.buffer;
+				const D3D12Resource::ShaderBindingInfo::Usage targetUsage =
+					D3D12Resource::ShaderBindingInfo::Usage::UAV;
 
-				D3D12Resource::Buffer* const counterBuffer = desc.bufferDesc.counterBuffer;
-
-				{
-					D3D12Resource::ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
-
-					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
-					    bindingInfo.getCurrentUsage() != targetUsage)
-					{
-						unbindResourceFromCurrentUsage(&bindingInfo);
-					}
-
-					bool enqueue = false;
-
-					if constexpr (Source == ShaderBindingSource::RootConstantSlot)
-					{
-						enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
-					}
-					else
-					{
-						enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
-					}
-
-					if (enqueue)
-					{
-						bufferBindingInfos.push_back({ buffer, &bindingInfo });
-					}
-
-					if (counterBuffer)
-					{
-						counterBuffer->setPeer(buffer);
-					}
-				}
-
-				if (counterBuffer)
-				{
-					D3D12Resource::ShaderBindingInfo& bindingInfo = counterBuffer->getBindingInfo();
-
-					if (bindingInfo.getCurrentUsage() != D3D12Resource::ShaderBindingInfo::Usage::NONE &&
-					    bindingInfo.getCurrentUsage() != targetUsage)
-					{
-						unbindResourceFromCurrentUsage(&bindingInfo);
-					}
-
-					bool enqueue = false;
-
-					if constexpr (Source == ShaderBindingSource::RootConstantSlot)
-					{
-						enqueue = bindingInfo.bindAsRootConstantResource(shaderType, slot, targetUsage);
-					}
-					else
-					{
-						enqueue = bindingInfo.bindAsIndexTableResource(shaderType, targetUsage);
-					}
-
-					if (enqueue)
-					{
-						bufferBindingInfos.push_back({ counterBuffer, &bindingInfo });
-					}
-
-					buffer->setPeer(counterBuffer);
-				}
-			}
-			else if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::TEXTURE)
-			{
 				D3D12Resource::Texture* const texture = desc.textureDesc.texture;
 
 				unbindAllMipBindingInfo(texture);
@@ -1170,7 +1160,33 @@ namespace Gear::Core
 			}
 
 			//Peer 残留没关系，下次用作 UAV 时无影响，用于其它用途时有 unbindPeerBuffer 逻辑，会直接解绑同伴关系
+		}
+	}
 
+	template<typename T>
+	inline void GraphicsCommandExecuter::pushToDirtyList(const T& t)
+	{
+		if (t.bindingInfo->isRootResource())
+		{
+			if constexpr (std::is_same_v<T, GraphicsCommandExecuter::TextureBindingInfo>)
+			{
+				dirtyTextureBindingInfos.push_back(t);
+			}
+			else
+			{
+				dirtyBufferBindingInfos.push_back(t);
+			}
+		}
+		else
+		{
+			if constexpr (std::is_same_v<T, GraphicsCommandExecuter::TextureBindingInfo>)
+			{
+				dirtyWindowTextureBindingInfos.push_back(t);
+			}
+			else
+			{
+				dirtyWindowBufferBindingInfos.push_back(t);
+			}
 		}
 	}
 }
