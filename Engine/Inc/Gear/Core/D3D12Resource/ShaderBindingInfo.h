@@ -64,6 +64,9 @@ namespace Gear::Core::D3D12Resource
 		//从渲染目标上解绑
 		void unbindFromRenderTarget();
 
+		//从深度模板缓冲上解绑
+		void unbindFromDepthStencil();
+
 		//设置目标用途
 		//会一并检测是否有冲突
 		bool setTargetUsage(const Usage usage);
@@ -103,6 +106,8 @@ namespace Gear::Core::D3D12Resource
 		bool markDirty();
 
 		void clearDirtyMark();
+
+		void update();
 
 		void resetCurrentUsage();
 

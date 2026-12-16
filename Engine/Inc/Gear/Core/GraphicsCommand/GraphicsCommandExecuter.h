@@ -137,8 +137,9 @@ namespace Gear::Core
 
 		void end();
 
-		//仅用于第三方API和每帧开始的追踪状态重置
-		void resetTrackedStates();
+		//用于第三方API直接操作命令列表后的状态重置
+		//用户调用后应认为当前绑定的资源全部失效，因此之前仍留在 D3D12 上的窗口绑定会在下次 draw 前被解绑
+		void resetThirdPartyStates();
 
 		D3D12Core::GraphicsCommandList* getCommandList() const;
 
@@ -240,6 +241,9 @@ namespace Gear::Core
 
 		void resetTrackedComputeStates();
 
+		//仅用于每帧开始和 resetThirdPartyStates 内部的追踪状态重置
+		void resetTrackedStates();
+
 		void setPipelineState(ID3D12PipelineState* const pipelineState);
 
 		template<bool IsGraphicsRootSignature>
@@ -259,8 +263,12 @@ namespace Gear::Core
 		//清空所有着色器阶段登记的根资源
 		void resetRootResources();
 
-		//解绑并排空 IA 与 OM 窗口状态的登记，不调用 D3D12 的解绑 API
-		void resetWindowStates();
+		//解绑 IA 与 OM 窗口状态的登记，不调用 D3D12 的解绑 API
+		//flushStates 为真时排空登记容器，否则保留登记供切回图形管线时恢复
+		void resetWindowStates(const bool flushStates);
+
+		//按窗口状态登记容器重新登记 IBV、VBV、RTV、DSV，仅更新登记不调用 D3D12 API
+		void restoreWindowStates();
 
 		//着色器资源的绑定目标：根常量槽位 或 索引表
 		enum class ShaderBindingSource
@@ -329,6 +337,15 @@ namespace Gear::Core
 		void bindIndexedResource(const D3D12Core::ShaderType shaderType,
 		                         const uint32_t slot,
 		                         const Resource::ShaderResourceDesc::TransitionDesc& desc);
+
+		//窗口状态的绑定登记
+		void bindWindowState(const Resource::IndexBufferDesc::TransitionDesc& desc);
+
+		void bindWindowState(const Resource::VertexBufferDesc::TransitionDesc& desc, const uint32_t slot);
+
+		void bindWindowState(const Resource::RenderTargetDesc::TransitionDesc& desc, const uint32_t slot);
+
+		void bindWindowState(const Resource::DepthStencilDesc::TransitionDesc& desc);
 
 		void bindRootConstantSlot(const D3D12Core::ShaderType shaderType,
 		                          const uint32_t slot,
@@ -510,7 +527,7 @@ namespace Gear::Core
 		//记录每个着色器阶段的根常量缓冲是否被使用
 		uint8_t rootConstantBufferResourceValid = 0u;
 
-		Resource::IndexBufferDesc::TransitionDesc indexBufferResource;
+		Resource::IndexBufferDesc::TransitionDesc indexBufferResource = {};
 
 		Resource::VertexBufferDesc::TransitionDesc
 			vertexBufferResources[D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT] = {};

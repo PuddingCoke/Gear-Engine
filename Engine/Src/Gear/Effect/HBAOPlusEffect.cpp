@@ -162,7 +162,7 @@ namespace Gear::Effect
 			}
 
 			//第三方库使用完需要重置已追踪状态
-			executer.resetTrackedStates();
+			executer.resetThirdPartyStates();
 		}));
 
 		return outputTexture.get();

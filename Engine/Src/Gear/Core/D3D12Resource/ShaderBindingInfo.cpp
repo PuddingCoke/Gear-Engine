@@ -133,6 +133,16 @@ namespace Gear::Core::D3D12Resource
 		resetCurrentUsage();
 	}
 
+	void ShaderBindingInfo::unbindFromDepthStencil()
+	{
+		if (currentUsage != Usage::DSV)
+		{
+			return;
+		}
+
+		resetCurrentUsage();
+	}
+
 	bool ShaderBindingInfo::setTargetUsage(const Usage usage)
 	{
 		if (usage == Usage::NONE)
@@ -344,14 +354,7 @@ namespace Gear::Core::D3D12Resource
 
 	uint32_t ShaderBindingInfo::updateAndGetState()
 	{
-		inBindList = false;
-
-		if (targetUsage != Usage::NONE)
-		{
-			setCurrentUsage(targetUsage);
-
-			targetUsage = Usage::NONE;
-		}
+		update();
 
 		return getResourceState();
 	}
@@ -379,6 +382,18 @@ namespace Gear::Core::D3D12Resource
 	void ShaderBindingInfo::clearDirtyMark()
 	{
 		inDirtyList = false;
+	}
+
+	void ShaderBindingInfo::update()
+	{
+		inBindList = false;
+
+		if (targetUsage != Usage::NONE)
+		{
+			setCurrentUsage(targetUsage);
+
+			targetUsage = Usage::NONE;
+		}
 	}
 
 	void ShaderBindingInfo::resetCurrentUsage()
