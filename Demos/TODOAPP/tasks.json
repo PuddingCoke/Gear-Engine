@@ -1,5 +1,5 @@
 [
-  "restoreWindowStates 懒恢复",
+  "clearRenderTargetInstant 与延迟 clear 混用时会把整个 clear 队列提前 flush，可能对未完成状态转换的目标执行 clear",
   "TextBatch & PrimitiveBatch",
   "开场动画，视频解码框架",
   "DXR支持"

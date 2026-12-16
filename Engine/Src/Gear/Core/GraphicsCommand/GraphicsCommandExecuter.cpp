@@ -1130,16 +1130,14 @@ namespace Gear::Core
 		}
 
 		//恢复渲染目标
-		uint32_t renderTargetSlot = 0u;
-
-		for (const auto& desc : renderTargetResources)
+		for (uint32_t i = 0; i < static_cast<uint32_t>(renderTargetResources.size()); i++)
 		{
+			const Resource::RenderTargetDesc::TransitionDesc& desc = renderTargetResources[i];
+
 			if (desc.texture)
 			{
-				bindWindowState(desc, renderTargetSlot);
+				bindWindowState(desc, i);
 			}
-
-			renderTargetSlot++;
 		}
 
 		//恢复深度模板缓冲
@@ -1159,11 +1157,14 @@ namespace Gear::Core
 
 		for (const BufferBindingInfo& binding : bufferBindingInfos)
 		{
-			const uint32_t targetState = binding.bindingInfo->updateAndGetState();
+			binding.bindingInfo->update();
 
-			if (targetState != D3D12Resource::D3D12_RESOURCE_STATE_UNKNOWN)
+			//恢复的窗口用途不一定最终会被使用，先标记为待恢复状态
+			//之后如果被改作它用会通过绑定列表转换，否则在 draw 前的窗口 dirty 队列中派发屏障
+			//如果被解绑，checkAnyBinding 会把用途重置为 NONE，getRebindState 返回 UNKNOWN 不会派发屏障
+			if (binding.bindingInfo->markDirty())
 			{
-				commandList->trackAndSetResourceState(binding.buffer, targetState);
+				pushToDirtyList(binding);
 			}
 		}
 
@@ -1171,18 +1172,15 @@ namespace Gear::Core
 
 		for (const TextureBindingInfo& binding : textureBindingInfos)
 		{
-			const uint32_t targetState = binding.bindingInfo->updateAndGetState();
+			binding.bindingInfo->update();
 
-			if (targetState != D3D12Resource::D3D12_RESOURCE_STATE_UNKNOWN)
+			if (binding.bindingInfo->markDirty())
 			{
-				commandList->trackAndSetResourceState(binding.texture, binding.mipslice, targetState);
+				pushToDirtyList(binding);
 			}
 		}
 
 		textureBindingInfos.clear();
-
-		//把恢复产生的屏障立即提交，避免后续对同一资源的跟踪按位合并成非法状态
-		commandList->flushResourceBarriers();
 	}
 
 	void GraphicsCommandExecuter::resetWindowStates(const bool flushStates)

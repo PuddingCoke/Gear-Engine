@@ -61,6 +61,10 @@ namespace Gear::Utils
 
 		T& back();
 
+		const T& operator[](const size_t index) const;
+
+		T& operator[](const size_t index);
+
 		const size_t* getSizePtr() const;
 
 	private:
@@ -222,6 +226,28 @@ namespace Gear::Utils
 		}
 
 		return arr[idx - 1ull];
+	}
+
+	template<typename T, size_t N>
+	inline const T& StaticVector<T, N>::operator[](const size_t index) const
+	{
+		if (index >= size())
+		{
+			THROWLOG(LOGERROR() << "索引" << index << "越界，" << name << "容器当前大小为" << size());
+		}
+
+		return arr[index];
+	}
+
+	template<typename T, size_t N>
+	inline T& StaticVector<T, N>::operator[](const size_t index)
+	{
+		if (index >= size())
+		{
+			THROWLOG(LOGERROR() << "索引" << index << "越界，" << name << "容器当前大小为" << size());
+		}
+
+		return arr[index];
 	}
 
 	template<typename T, size_t N>
