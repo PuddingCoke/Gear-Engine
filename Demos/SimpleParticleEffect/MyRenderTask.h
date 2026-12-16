@@ -118,6 +118,10 @@ protected:
 
 	void recordCommand() override
 	{
+		context->setRenderTargets({ originTexture->getRTVMip(0) }, depthTexture->getDSVMip(0));
+
+		context->setVertexBuffers({ *positionBuffer, *colorBuffer }, 0);
+
 		context->setPipelineState(*particleComputeState);
 
 		SETCONSTS({
@@ -130,13 +134,9 @@ protected:
 
 		context->setPipelineState(*particleRenderState);
 
-		context->setRenderTargets({ originTexture->getRTVMip(0) }, depthTexture->getDSVMip(0));
-
 		context->setViewportSimple(Graphics::getWidth(), Graphics::getHeight());
 
 		context->setPrimitiveTopology(TOPOLOGY::POINTLIST);
-
-		context->setVertexBuffers({ *positionBuffer, *colorBuffer }, 0);
 
 		SETCONSTS({ context->setGSConstants(simulationParam, co); });
 

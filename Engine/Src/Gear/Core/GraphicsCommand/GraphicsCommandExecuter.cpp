@@ -138,8 +138,6 @@ namespace Gear::Core
 		{
 			switchGraphicsPipelineState = true;
 
-			graphicsState = &graphicsPipelineState;
-
 			//因为一般同一时间只会使用一种管线状态且不论使用哪种新的管线状态都意味着新的开始
 			//因此图形与计算两侧登记的着色器资源都要失效
 			resetRootResources();
@@ -149,6 +147,8 @@ namespace Gear::Core
 				//必须在 resetRootResources 之后恢复，此时计算管线绑定的根资源已全部失效
 				restoreWindowStates();
 			}
+
+			graphicsState = &graphicsPipelineState;
 
 			if (!setGraphicsRootSignature(graphicsState->getRootSignature()))
 			{
@@ -161,25 +161,23 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::setPipelineState(D3D12Core::ComputeState& computePipelineState)
 	{
-		//只有从图形管线切换过来时才需要解除窗口状态的登记
-		const bool fromGraphics = graphicsState != nullptr;
-
 		graphicsState = nullptr;
 
 		if (computeState != &computePipelineState)
 		{
-			computeState = &computePipelineState;
-
 			//因为一般同一时间只会使用一种管线状态且不论使用哪种新的管线状态都意味着新的开始
 			//因此图形与计算两侧登记的着色器资源都要失效
 			resetRootResources();
 
-			if (fromGraphics)
+			//只有切换到计算管线时才重置窗口状态
+			if (!computeState)
 			{
 				//计算管线不经过 IA 与 OM 阶段，之前图形 pass 绑定的窗口状态登记全部失效
 				//窗口状态要保留，切回图形管线时按这些登记恢复
 				resetWindowStates(false);
 			}
+
+			computeState = &computePipelineState;
 
 			if (!setComputeRootSignature(computeState->getRootSignature()))
 			{
