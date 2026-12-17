@@ -3,9 +3,16 @@
 #ifndef _GEAR_CORE_GEAR2D_PRIMITIVEBATCH_H_
 #define _GEAR_CORE_GEAR2D_PRIMITIVEBATCH_H_
 
-#include <Gear/Core/ResourceManager.h>
+#include "PrimitiveBatch/LineRenderer.h"
 
-#include <Gear/Core/D3D12Core/Shader.h>
+#include "PrimitiveBatch/CircleRenderer.h"
+
+#include "PrimitiveBatch/RCLineRenderer.h"
+
+namespace Gear::Core
+{
+	class GraphicsContext;
+}
 
 namespace Gear
 {
@@ -13,7 +20,6 @@ namespace Gear
 	{
 		namespace Gear2D
 		{
-			//由于这个类的实现，请为多个渲染目标创建PrimitiveBatch
 			class PrimitiveBatch
 			{
 			public:
@@ -24,34 +30,49 @@ namespace Gear
 
 				void operator=(const PrimitiveBatch&) = delete;
 
-				//render target format
-				PrimitiveBatch(const DXGI_FORMAT format, GraphicsContext* const context);
+				PrimitiveBatch(GraphicsContext* const context);
 
 				~PrimitiveBatch();
 
-				//call this once frame
-				void begin();
+				//每一帧开始时调用
+				void beginFrame();
 
-				//call this once frame
-				void end();
+				//每一帧结束时调用
+				void endFrame();
+
+				//画直线
+				void drawLine(const float x1,
+				              const float y1,
+				              const float x2,
+				              const float y2,
+				              const float width,
+				              const float r,
+				              const float g,
+				              const float b,
+				              const float a);
 
 				void drawLine(const float x1,
 				              const float y1,
 				              const float x2,
 				              const float y2,
+				              const float startWidth,
+				              const float endWidth,
 				              const float r,
 				              const float g,
 				              const float b,
-				              const float a = 1.f);
+				              const float a);
 
+				//画圆
 				void drawCircle(const float x,
 				                const float y,
-				                const float length,
+				                const float radius,
+				                const float width,
 				                const float r,
 				                const float g,
 				                const float b,
-				                const float a = 1.f);
+				                const float a);
 
+				//画圆角直线
 				void drawRoundCapLine(const float x1,
 				                      const float y1,
 				                      const float x2,
@@ -60,126 +81,31 @@ namespace Gear
 				                      const float r,
 				                      const float g,
 				                      const float b,
-				                      const float a = 1.f);
+				                      const float a);
 
-				void setLineWidth(const float width);
+				void drawRoundCapLine(const float x1,
+				                      const float y1,
+				                      const float x2,
+				                      const float y2,
+				                      const float startWidth,
+				                      const float endWidth,
+				                      const float r,
+				                      const float g,
+				                      const float b,
+				                      const float a);
+
+				//结束当前的渲染批次，进行图像绘制
+				void flush();
 
 			private:
 
-				float lineWidth;
-
-				D3D12Core::Shader* lineVS;
-
-				D3D12Core::Shader* circleVS;
-
-				D3D12Core::Shader* rcLineVS;
-
-				D3D12Core::Shader* lineGS;
-
-				D3D12Core::Shader* rcLineGS;
-
-				D3D12Core::Shader* primitivePS;
-
-				ComPtr<ID3D12PipelineState> lineState;
-
-				ComPtr<ID3D12PipelineState> circleState;
-
-				ComPtr<ID3D12PipelineState> roundCapLineState;
-
 				GraphicsContext* context;
 
-				class LineRenderer
-				{
-				public:
+				LineRenderer lineRenderer;
 
-					LineRenderer();
+				CircleRenderer circleRenderer;
 
-					~LineRenderer();
-
-					void begin();
-
-					void end(GraphicsContext* const context, ID3D12PipelineState* const pipelineState);
-
-					void addLine(const float x1,
-					             const float y1,
-					             const float x2,
-					             const float y2,
-					             const float r,
-					             const float g,
-					             const float b,
-					             const float a);
-
-					Resource::BufferView* vertexBuffer;
-
-					float* vertices;
-
-					int32_t idx;
-
-					static constexpr int32_t maxLineNum = 150000;
-
-				} lineRenderer;
-
-				class CircleRenderer
-				{
-				public:
-
-					CircleRenderer();
-
-					~CircleRenderer();
-
-					void begin();
-
-					void end(GraphicsContext* const context, ID3D12PipelineState* const pipelineState);
-
-					void addCircle(const float x,
-					               const float y,
-					               const float length,
-					               const float r,
-					               const float g,
-					               const float b,
-					               const float a);
-
-					Resource::BufferView* vertexBuffer;
-
-					float* vertices;
-
-					int32_t idx;
-
-					static constexpr int32_t maxCircleNum = 50000;
-
-				} circleRenderer;
-
-				class RCLineRenderer
-				{
-				public:
-
-					RCLineRenderer();
-
-					~RCLineRenderer();
-
-					void begin();
-
-					void end(GraphicsContext* const context, ID3D12PipelineState* const pipelineState);
-
-					void addRoundCapLine(const float x1,
-					                     const float y1,
-					                     const float x2,
-					                     const float y2,
-					                     const float width,
-					                     const float r,
-					                     const float g,
-					                     const float b,
-					                     const float a);
-
-					Resource::BufferView* vertexBuffer;
-
-					float* vertices;
-
-					int32_t idx;
-
-					static constexpr int32_t maxLineNum = 150000;
-
-				} roundCapLineRenderer;
+				RCLineRenderer roundCapLineRenderer;
 			};
 		}
 	}

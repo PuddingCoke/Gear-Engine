@@ -134,6 +134,7 @@ gear_add_shaders(Engine
     "FXAA/FXAA.hlsl|Pixel"
     "GammaCorrectCS.hlsl|Compute"
     "HDRClampCS.hlsl|Compute"
+    "PrimitiveBatch/PrimitiveBatchCircleGS.hlsl|Geometry"
     "PrimitiveBatch/PrimitiveBatchCircleVS.hlsl|Vertex"
     "PrimitiveBatch/PrimitiveBatchLineGS.hlsl|Geometry"
     "PrimitiveBatch/PrimitiveBatchLineVS.hlsl|Vertex"
