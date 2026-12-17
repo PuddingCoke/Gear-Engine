@@ -923,6 +923,12 @@ namespace Gear::Core
 			shaderConstants[static_cast<uint32_t>(shaderType)].end(), srcBegin, srcBegin + count);
 	}
 
+	void GraphicsCommandExecuter::pushShaderConstant(const D3D12Core::ShaderType shaderType,
+	                                                 const uint32_t value)
+	{
+		shaderConstants[static_cast<uint32_t>(shaderType)].push_back(value);
+	}
+
 	void GraphicsCommandExecuter::pushShaderResourceDesc(const D3D12Core::ShaderType shaderType,
 	                                                     const Resource::ShaderResourceDesc& desc,
 	                                                     const uint32_t constantWriteOffset)
@@ -1568,7 +1574,7 @@ namespace Gear::Core
 			break;
 		}
 
-		if (numShaderConstants < numWrite + offset)
+		if (numWrite > numShaderConstants || offset > numShaderConstants - numWrite)
 		{
 			std::string shaderName = "";
 
@@ -1602,7 +1608,9 @@ namespace Gear::Core
 				break;
 			}
 
-			THROWLOG(LOGERROR() << "侦测到常量写入终止位置" << offset + numWrite - 1u << "越界" << shaderName
+			const uint64_t end = static_cast<uint64_t>(offset) + numWrite - 1u;
+
+			THROWLOG(LOGERROR() << "侦测到常量写入终止位置" << end << "越界" << shaderName
 			                    << "的常量写入终止位置最高为" << numShaderConstants - 1u);
 		}
 	}

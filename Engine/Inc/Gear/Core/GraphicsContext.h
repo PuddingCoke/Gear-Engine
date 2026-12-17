@@ -313,9 +313,6 @@ namespace Gear::Core
 
 		uint64_t shaderConstantsPtrOffsets[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
-		std::array<uint32_t, D3D12Core::RootSignature::maxPerShaderConstants>
-			shaderConstants[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
-
 		uint32_t numShaderConstantsValues[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
 		uint32_t shaderConstantsStartOffsets[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
@@ -431,6 +428,16 @@ namespace Gear::Core
 		}
 #endif
 
+		constexpr uint32_t maxConstants = D3D12Core::RootSignature::maxPerShaderConstants;
+
+		if (offset > maxConstants || static_cast<uint32_t>(N) > maxConstants - offset)
+		{
+			const uint64_t end = static_cast<uint64_t>(offset) + N - 1u;
+
+			THROWLOG(LOGERROR() << "侦测到写入区间[" << offset << ", " << end
+			                    << "]超出单个着色器的根常量上限" << (maxConstants - 1u));
+		}
+
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
 		if (shaderConstantsStartOffsets[shaderIndex] == UINT32_MAX)
@@ -451,17 +458,11 @@ namespace Gear::Core
 		}
 		else
 		{
-			if (offset + N > D3D12Core::RootSignature::maxPerShaderConstants)
-			{
-				THROWLOG(LOGERROR() << "侦测到写入终止位置" << (offset + N - 1) << "超出临时缓冲区终止位置"
-				                    << (D3D12Core::RootSignature::maxPerShaderConstants - 1));
-			}
-
 			for (uint32_t i = 0; i < N; i++)
 			{
 				graphicsCommandExecuter->pushShaderResourceDesc(ShaderType, descs[i], offset + i);
 
-				shaderConstants[shaderIndex][offset + i] = descs[i].resourceIndex;
+				graphicsCommandExecuter->pushShaderConstant(ShaderType, descs[i].resourceIndex);
 			}
 
 			offset += N;
@@ -485,6 +486,16 @@ namespace Gear::Core
 			THROWLOG(LOGERROR() << "传入的数据指针不能为 nullptr");
 		}
 
+		constexpr uint32_t maxConstants = D3D12Core::RootSignature::maxPerShaderConstants;
+
+		if (offset > maxConstants || numValues > maxConstants - offset)
+		{
+			const uint64_t end = static_cast<uint64_t>(offset) + numValues - 1u;
+
+			THROWLOG(LOGERROR() << "侦测到写入区间[" << offset << ", " << end
+			                    << "]超出单个着色器的根常量上限" << (maxConstants - 1u));
+		}
+
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
 		if (shaderConstantsStartOffsets[shaderIndex] == UINT32_MAX)
@@ -505,14 +516,8 @@ namespace Gear::Core
 		}
 		else
 		{
-			if (offset + numValues > D3D12Core::RootSignature::maxPerShaderConstants)
-			{
-				THROWLOG(LOGERROR() << "侦测到写入终止位置" << (offset + numValues - 1)
-				                    << "超出临时缓冲区终止位置"
-				                    << (D3D12Core::RootSignature::maxPerShaderConstants - 1));
-			}
-
-			memcpy(shaderConstants[shaderIndex].data() + offset, data, numValues * sizeof(uint32_t));
+			graphicsCommandExecuter->pushShaderConstants(
+				ShaderType, static_cast<const uint32_t*>(data), numValues);
 
 			offset += numValues;
 
@@ -567,11 +572,6 @@ namespace Gear::Core
 		}
 
 		shaderConstantsWrittenMask[shaderIndex] |= resetFlags;
-
-		graphicsCommandExecuter->pushShaderConstants(ShaderType,
-		                                             shaderConstants[shaderIndex].data() +
-		                                                 shaderConstantsStartOffsets[shaderIndex],
-		                                             numShaderConstantsValues[shaderIndex]);
 
 		shaderConstantsPtrOffsets[shaderIndex] =
 			graphicsCommandExecuter->getShaderConstantsWriteLocation(ShaderType);

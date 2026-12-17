@@ -167,6 +167,8 @@ namespace Gear::Core
 		                         const uint32_t* const srcBegin,
 		                         const uint32_t count);
 
+		void pushShaderConstant(const D3D12Core::ShaderType shaderType, const uint32_t value);
+
 		void pushShaderResourceDesc(const D3D12Core::ShaderType shaderType,
 		                            const Resource::ShaderResourceDesc& desc,
 		                            const uint32_t constantWriteOffset);
