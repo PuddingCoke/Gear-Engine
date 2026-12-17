@@ -72,9 +72,8 @@ protected:
 
 		for (size_t i = 0; i < cardioid.points.size(); i++)
 		{
-			color = Color::hsvToRgb({ static_cast<float>(i) / static_cast<float>(cardioid.points.size()),
-			                          1.f,
-			                          1.f });
+			color = Color::hsvToRgb(
+				{ static_cast<float>(i) / static_cast<float>(cardioid.points.size()), 1.f, 1.f });
 
 			const size_t targetIndex = static_cast<size_t>(i * d1 / d2) % cardioid.points.size();
 

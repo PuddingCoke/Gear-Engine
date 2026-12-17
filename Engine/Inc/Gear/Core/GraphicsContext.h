@@ -151,6 +151,15 @@ namespace Gear::Core
 
 		void setPipelineState(D3D12Core::ComputeState& computePipelineState);
 
+		//动态覆盖当前图形管线状态的混合状态
+		void setBlendState(const D3D12_BLEND_DESC& blendState);
+
+		//动态覆盖当前图形管线状态的光栅化状态
+		void setRasterizerState(const D3D12_RASTERIZER_DESC& rasterizerState);
+
+		//动态覆盖当前图形管线状态的深度模板状态
+		void setDepthStencilState(const D3D12_DEPTH_STENCIL_DESC& depthStencilState);
+
 		//以下的方法用于设置渲染目标
 
 		template<size_t N>
@@ -280,6 +289,8 @@ namespace Gear::Core
 
 		void flushSetRootParameterCommands();
 
+		void flushPendingRenderStates();
+
 		GraphicsCommandExecuterPtr graphicsCommandExecuter;
 
 		std::vector<GraphicsCommand*> uploadHeapCopyCommands;
@@ -296,6 +307,19 @@ namespace Gear::Core
 		Utils::StaticVector<GraphicsCommand*,
 		                    D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perConstantDWORD>
 			setRootParameterCommands{ TOSTRING(setRootParameterCommands) };
+
+		//三态设置也需要重排序到 SetPipelineState 后，因为它们会覆盖当前图形管线状态的默认三态
+		uint32_t pendingBlendStateId;
+
+		uint32_t pendingRasterizerStateId;
+
+		uint32_t pendingDepthStencilStateId;
+
+		bool blendStateDirty;
+
+		bool rasterizerStateDirty;
+
+		bool depthStencilStateDirty;
 
 		//以下是用于每次draw call或dispatch call的临时资源
 

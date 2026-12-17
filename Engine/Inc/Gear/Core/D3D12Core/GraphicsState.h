@@ -15,6 +15,10 @@ namespace Gear::Core::D3D12Core
 	{
 	public:
 
+		GraphicsState(const GraphicsState&) = delete;
+
+		void operator=(const GraphicsState&) = delete;
+
 		GraphicsState(std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements,
 		              std::vector<std::string> semanticNames,
 		              const D3D12_GRAPHICS_PIPELINE_STATE_DESC& graphicsDesc,
@@ -24,9 +28,30 @@ namespace Gear::Core::D3D12Core
 		void updatePipelineState(const DXGI_FORMAT* const rtvFormats,
 		                         const uint32_t numRenderTargets,
 		                         const DXGI_FORMAT dsvFormat,
-		                         const D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType);
+		                         const D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType,
+		                         const uint32_t blendStateId,
+		                         const uint32_t rasterizerStateId,
+		                         const uint32_t depthStencilStateId);
 
 	private:
+
+		struct PipelineStateKey
+		{
+			uint64_t baseUID;
+
+			uint32_t blendStateId;
+
+			uint32_t rasterizerStateId;
+
+			uint32_t depthStencilStateId;
+
+			bool operator==(const PipelineStateKey& other) const noexcept = default;
+		};
+
+		struct PipelineStateKeyHash
+		{
+			std::size_t operator()(const PipelineStateKey& key) const noexcept;
+		};
 
 		std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements;
 
@@ -37,9 +62,11 @@ namespace Gear::Core::D3D12Core
 
 		uint64_t getUID() const;
 
-		uint64_t currentUID;
+		PipelineStateKey currentKey;
 
-		std::unordered_map<uint64_t, ComPtr<ID3D12PipelineState>> pipelineStates;
+		bool currentKeyValid;
+
+		std::unordered_map<PipelineStateKey, ComPtr<ID3D12PipelineState>, PipelineStateKeyHash> pipelineStates;
 	};
 }
 

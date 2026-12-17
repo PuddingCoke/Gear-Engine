@@ -1,5 +1,7 @@
 #include <Gear/Core/D3D12Core/GraphicsState.h>
 
+#include <Gear/Core/D3D12Core/RenderStatePool.h>
+
 #include <Gear/Core/TOPOLOGY.h>
 
 #include <Gear/Core/FMT.h>
@@ -15,14 +17,39 @@ namespace Gear::Core::D3D12Core
 		inputElements(std::move(inputElements)),
 		semanticNames(std::move(semanticNames)),
 		graphicsDesc(graphicsDesc),
-		currentUID(UINT64_MAX)
+		currentKey(),
+		currentKeyValid(false)
 	{
+	}
+
+	std::size_t GraphicsState::PipelineStateKeyHash::operator()(const PipelineStateKey& key) const noexcept
+	{
+		uint64_t hash = key.baseUID ^ 0x9e3779b97f4a7c15ull;
+
+		hash ^= static_cast<uint64_t>(key.blendStateId) + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
+
+		hash ^= static_cast<uint64_t>(key.rasterizerStateId) + 0x9e3779b97f4a7c15ull + (hash << 6) +
+		        (hash >> 2);
+
+		hash ^= static_cast<uint64_t>(key.depthStencilStateId) + 0x9e3779b97f4a7c15ull + (hash << 6) +
+		        (hash >> 2);
+
+		hash += 0x9e3779b97f4a7c15ull;
+
+		hash = (hash ^ (hash >> 30)) * 0xbf58476d1ce4e5b9ull;
+
+		hash = (hash ^ (hash >> 27)) * 0x94d049bb133111ebull;
+
+		return static_cast<std::size_t>(hash ^ (hash >> 31));
 	}
 
 	void GraphicsState::updatePipelineState(const DXGI_FORMAT* const rtvFormats,
 	                                        const uint32_t numRenderTargets,
 	                                        const DXGI_FORMAT dsvFormat,
-	                                        const D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType)
+	                                        const D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType,
+	                                        const uint32_t blendStateId,
+	                                        const uint32_t rasterizerStateId,
+	                                        const uint32_t depthStencilStateId)
 	{
 		if (numRenderTargets)
 		{
@@ -35,11 +62,11 @@ namespace Gear::Core::D3D12Core
 
 		graphicsDesc.PrimitiveTopologyType = topologyType;
 
-		const uint64_t uid = getUID();
+		const PipelineStateKey key{getUID(), blendStateId, rasterizerStateId, depthStencilStateId};
 
-		if (currentUID != uid)
+		if (!currentKeyValid || !(currentKey == key))
 		{
-			const auto it = pipelineStates.find(uid);
+			const auto it = pipelineStates.find(key);
 
 			if (it != pipelineStates.cend())
 			{
@@ -47,17 +74,37 @@ namespace Gear::Core::D3D12Core
 			}
 			else
 			{
+				D3D12_GRAPHICS_PIPELINE_STATE_DESC pipelineStateDesc = graphicsDesc;
+
+				if (blendStateId != INVALID_STATE_ID)
+				{
+					pipelineStateDesc.BlendState = getRenderStatePools().getBlendState(blendStateId);
+				}
+
+				if (rasterizerStateId != INVALID_STATE_ID)
+				{
+					pipelineStateDesc.RasterizerState = getRenderStatePools().getRasterizerState(rasterizerStateId);
+				}
+
+				if (depthStencilStateId != INVALID_STATE_ID)
+				{
+					pipelineStateDesc.DepthStencilState =
+						getRenderStatePools().getDepthStencilState(depthStencilStateId);
+				}
+
 				ComPtr<ID3D12PipelineState> pipelineState;
 
-				CHECKERROR(GraphicsDevice::get()->CreateGraphicsPipelineState(&graphicsDesc,
+				CHECKERROR(GraphicsDevice::get()->CreateGraphicsPipelineState(&pipelineStateDesc,
 				                                                              IID_PPV_ARGS(&pipelineState)));
 
-				pipelineStates[uid] = pipelineState;
+				pipelineStates[key] = pipelineState;
 
 				currentPipelineState = pipelineState.Get();
 			}
 
-			currentUID = uid;
+			currentKey = key;
+
+			currentKeyValid = true;
 		}
 	}
 

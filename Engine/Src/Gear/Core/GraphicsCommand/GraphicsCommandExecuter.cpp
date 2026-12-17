@@ -1,5 +1,7 @@
 #include <Gear/Core/GraphicsCommand/GraphicsCommandExecuter.h>
 
+#include <Gear/Core/D3D12Core/RenderStatePool.h>
+
 #include <Gear/Core/GlobalDescriptorHeap.h>
 
 #include <Gear/Core/RenderEngine.h>
@@ -89,7 +91,10 @@ namespace Gear::Core
 		vp{ 0.f, 0.f, 0.f, 0.f, 0.f, 1.f },
 		rt{ 0, 0, 0, 0 },
 		commandList(makeUnique<D3D12Core::GraphicsCommandList>()),
-		switchGraphicsPipelineState(false)
+		switchGraphicsPipelineState(false),
+		blendStateOverride(D3D12Core::INVALID_STATE_ID),
+		rasterizerStateOverride(D3D12Core::INVALID_STATE_ID),
+		depthStencilStateOverride(D3D12Core::INVALID_STATE_ID)
 	{
 		resetTrackedStates();
 	}
@@ -129,6 +134,16 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState)
 	{
+		const bool hadStateOverrides = blendStateOverride != D3D12Core::INVALID_STATE_ID ||
+		                               rasterizerStateOverride != D3D12Core::INVALID_STATE_ID ||
+		                               depthStencilStateOverride != D3D12Core::INVALID_STATE_ID;
+
+		blendStateOverride = D3D12Core::INVALID_STATE_ID;
+
+		rasterizerStateOverride = D3D12Core::INVALID_STATE_ID;
+
+		depthStencilStateOverride = D3D12Core::INVALID_STATE_ID;
+
 		//从计算管线切回图形管线时，之前保留的窗口状态登记要重新生效
 		const bool fromCompute = computeState != nullptr;
 
@@ -157,10 +172,21 @@ namespace Gear::Core
 				pendingResetGraphicsRootCBVMask |= graphicsRootParameterCache.validMask;
 			}
 		}
+		else if (hadStateOverrides)
+		{
+			//重新绑定同一个管线状态时也要恢复它自己的默认三态
+			switchGraphicsPipelineState = true;
+		}
 	}
 
 	void GraphicsCommandExecuter::setPipelineState(D3D12Core::ComputeState& computePipelineState)
 	{
+		blendStateOverride = D3D12Core::INVALID_STATE_ID;
+
+		rasterizerStateOverride = D3D12Core::INVALID_STATE_ID;
+
+		depthStencilStateOverride = D3D12Core::INVALID_STATE_ID;
+
 		graphicsState = nullptr;
 
 		if (computeState != &computePipelineState)
@@ -187,6 +213,51 @@ namespace Gear::Core
 			}
 
 			setPipelineState(computeState->getPipelineState());
+		}
+	}
+
+	void GraphicsCommandExecuter::setBlendState(const uint32_t blendStateId)
+	{
+		if (blendStateOverride == blendStateId)
+		{
+			return;
+		}
+
+		blendStateOverride = blendStateId;
+
+		if (graphicsState)
+		{
+			switchGraphicsPipelineState = true;
+		}
+	}
+
+	void GraphicsCommandExecuter::setRasterizerState(const uint32_t rasterizerStateId)
+	{
+		if (rasterizerStateOverride == rasterizerStateId)
+		{
+			return;
+		}
+
+		rasterizerStateOverride = rasterizerStateId;
+
+		if (graphicsState)
+		{
+			switchGraphicsPipelineState = true;
+		}
+	}
+
+	void GraphicsCommandExecuter::setDepthStencilState(const uint32_t depthStencilStateId)
+	{
+		if (depthStencilStateOverride == depthStencilStateId)
+		{
+			return;
+		}
+
+		depthStencilStateOverride = depthStencilStateId;
+
+		if (graphicsState)
+		{
+			switchGraphicsPipelineState = true;
 		}
 	}
 
@@ -956,6 +1027,12 @@ namespace Gear::Core
 	{
 		graphicsState = nullptr;
 
+		blendStateOverride = D3D12Core::INVALID_STATE_ID;
+
+		rasterizerStateOverride = D3D12Core::INVALID_STATE_ID;
+
+		depthStencilStateOverride = D3D12Core::INVALID_STATE_ID;
+
 		resetGraphicsRootSignature();
 
 		resetPrimitiveTopology();
@@ -1451,7 +1528,10 @@ namespace Gear::Core
 			                                       cachedRenderTargetFormatsPtrOffset,
 			                                   cachedNumRenderTargets,
 			                                   cachedDepthStencilFormat,
-			                                   cachedPrimitiveTopologyType);
+			                                   cachedPrimitiveTopologyType,
+			                                   blendStateOverride,
+			                                   rasterizerStateOverride,
+			                                   depthStencilStateOverride);
 
 			setPipelineState(graphicsState->getPipelineState());
 

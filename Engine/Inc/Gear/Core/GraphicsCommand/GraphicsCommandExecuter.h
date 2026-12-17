@@ -43,6 +43,12 @@ namespace Gear::Core
 
 		void setPipelineState(D3D12Core::ComputeState& computePipelineState);
 
+		void setBlendState(const uint32_t blendStateId);
+
+		void setRasterizerState(const uint32_t rasterizerStateId);
+
+		void setDepthStencilState(const uint32_t depthStencilStateId);
+
 		//以下的方法用于设置渲染目标
 
 		void setRenderTargets(const uint64_t renderTargetDescsPtrOffset,
@@ -456,6 +462,12 @@ namespace Gear::Core
 		D3D12Core::GraphicsState* graphicsState;
 
 		D3D12Core::ComputeState* computeState;
+
+		uint32_t blendStateOverride;
+
+		uint32_t rasterizerStateOverride;
+
+		uint32_t depthStencilStateOverride;
 
 		//按 SetRenderTargets 调用顺序缓存一帧需要设置的渲染目标
 		std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> renderTargetHandles;

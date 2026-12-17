@@ -15,6 +15,10 @@ namespace Gear::Core::D3D12Core
 	{
 	public:
 
+		ComputeState(const ComputeState&) = delete;
+
+		void operator=(const ComputeState&) = delete;
+
 		ComputeState(ShaderPtr computeShader,
 		             const ComPtr<ID3D12PipelineState>& pipelineState,
 		             const RootSignature* const rootSignature,

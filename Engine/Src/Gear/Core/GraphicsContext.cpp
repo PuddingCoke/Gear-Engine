@@ -24,7 +24,11 @@
 
 #include <Gear/Core/GraphicsCommand/SetPrimitiveTopologyCommand.h>
 
+#include <Gear/Core/GraphicsCommand/SetRenderStateCommands.h>
+
 #include <Gear/Core/GraphicsCommand/SetScissorRectCommand.h>
+
+#include <Gear/Core/D3D12Core/RenderStatePool.h>
 
 #include <Gear/Core/GraphicsCommand/SetViewportCommand.h>
 
@@ -35,7 +39,14 @@
 namespace Gear::Core
 {
 
-	GraphicsContext::GraphicsContext() : graphicsCommandExecuter(makeUnique<GraphicsCommandExecuter>())
+	GraphicsContext::GraphicsContext() :
+		graphicsCommandExecuter(makeUnique<GraphicsCommandExecuter>()),
+		pendingBlendStateId(D3D12Core::INVALID_STATE_ID),
+		pendingRasterizerStateId(D3D12Core::INVALID_STATE_ID),
+		pendingDepthStencilStateId(D3D12Core::INVALID_STATE_ID),
+		blendStateDirty(false),
+		rasterizerStateDirty(false),
+		depthStencilStateDirty(false)
 	{
 	}
 
@@ -180,6 +191,28 @@ namespace Gear::Core
 		command->set(computePipelineState);
 
 		pushGraphicsCommand(command);
+	}
+
+	void GraphicsContext::setBlendState(const D3D12_BLEND_DESC& blendState)
+	{
+		pendingBlendStateId = D3D12Core::getRenderStatePools().internBlendState(blendState);
+
+		blendStateDirty = true;
+	}
+
+	void GraphicsContext::setRasterizerState(const D3D12_RASTERIZER_DESC& rasterizerState)
+	{
+		pendingRasterizerStateId = D3D12Core::getRenderStatePools().internRasterizerState(rasterizerState);
+
+		rasterizerStateDirty = true;
+	}
+
+	void GraphicsContext::setDepthStencilState(const D3D12_DEPTH_STENCIL_DESC& depthStencilState)
+	{
+		pendingDepthStencilStateId =
+			D3D12Core::getRenderStatePools().internDepthStencilState(depthStencilState);
+
+		depthStencilStateDirty = true;
 	}
 
 	void GraphicsContext::setRenderTargets(const Resource::DepthStencilDesc& depthStencil)
@@ -384,6 +417,8 @@ namespace Gear::Core
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
 
+		flushPendingRenderStates();
+
 		auto* const command = DrawCommand::acquire();
 
 		command->set(vertexCountPerInstance,
@@ -421,6 +456,8 @@ namespace Gear::Core
 
 		//根参数设置指令重排序到 SetPipelineState 后
 		flushSetRootParameterCommands();
+
+		flushPendingRenderStates();
 
 		auto* const command = DrawIndexedCommand::acquire();
 
@@ -509,6 +546,17 @@ namespace Gear::Core
 			THROWLOG(LOGERROR() << "侦测到" << COLORIZEVAR(setRootParameterCommands)
 			                    << "非空，是否忘记调用 draw/dispatch 命令？");
 		}
+
+		if (blendStateDirty || rasterizerStateDirty || depthStencilStateDirty)
+		{
+			THROWLOG(LOGERROR() << "侦测到未提交的渲染状态设置，是否忘记调用 draw/drawIndexed 命令？");
+		}
+
+		pendingBlendStateId = D3D12Core::INVALID_STATE_ID;
+
+		pendingRasterizerStateId = D3D12Core::INVALID_STATE_ID;
+
+		pendingDepthStencilStateId = D3D12Core::INVALID_STATE_ID;
 
 		renderTargetHandlesPtrOffset = graphicsCommandExecuter->getRenderTargetHandlesWriteLocation();
 
@@ -608,6 +656,42 @@ namespace Gear::Core
 		for (uint32_t i = 0; i < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); i++)
 		{
 			shaderConstantsWrittenMask[i] = 0u;
+		}
+	}
+
+	void GraphicsContext::flushPendingRenderStates()
+	{
+		if (blendStateDirty)
+		{
+			auto* const command = SetBlendStateCommand::acquire();
+
+			command->set(pendingBlendStateId);
+
+			pushGraphicsCommand(command);
+
+			blendStateDirty = false;
+		}
+
+		if (rasterizerStateDirty)
+		{
+			auto* const command = SetRasterizerStateCommand::acquire();
+
+			command->set(pendingRasterizerStateId);
+
+			pushGraphicsCommand(command);
+
+			rasterizerStateDirty = false;
+		}
+
+		if (depthStencilStateDirty)
+		{
+			auto* const command = SetDepthStencilStateCommand::acquire();
+
+			command->set(pendingDepthStencilStateId);
+
+			pushGraphicsCommand(command);
+
+			depthStencilStateDirty = false;
 		}
 	}
 
