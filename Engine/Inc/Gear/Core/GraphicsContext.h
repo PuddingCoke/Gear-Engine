@@ -151,8 +151,10 @@ namespace Gear::Core
 
 		void setCSConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
+		//注意：必须置于新 PASS 首位，因为它标志着新 PASS 的开始
 		void setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState);
 
+		//注意：必须置于新 PASS 首位，因为它标志着新 PASS 的开始
 		void setPipelineState(D3D12Core::ComputeState& computePipelineState);
 
 		//动态覆盖当前图形管线状态的混合状态
@@ -179,13 +181,14 @@ namespace Gear::Core
 		void clearDefRenderTargetInstant(const float clearValue[4]);
 
 		//推迟到draw call清理渲染目标视图
-		//注意：desc 必须要在 setRenderTargets 的 renderTargets 中
+		//注意：desc 必须要在 setRenderTargets 的 renderTargets 中，并且一定要在 setRenderTargets 之后调用这个方法
 		void clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
 
 		//立刻清理渲染目标视图
 		void clearRenderTargetInstant(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
 
 		//清理当前 draw call 绑定的深度模板视图
+		//注意：desc 必须要等价于 setRenderTargets 的 depthStencil，并且一定要在 setRenderTargets 之后调用这个方法
 		void clearDepthStencil(const D3D12_CLEAR_FLAGS flags, const float depth, const uint8_t stencil);
 
 		//立刻清理深度模板视图
@@ -275,6 +278,24 @@ namespace Gear::Core
 
 	private:
 
+		struct PendingClearRenderTarget
+		{
+			Resource::RenderTargetDesc desc{};
+
+			std::array<float, 4> clearValue{};
+		};
+
+		struct PendingDepthClear
+		{
+			bool dirty = false;
+
+			D3D12_CLEAR_FLAGS flags = static_cast<D3D12_CLEAR_FLAGS>(0);
+
+			float depth = 0.f;
+
+			uint8_t stencil = 0;
+		};
+
 		struct PendingRootCBV
 		{
 			enum class Kind : uint8_t
@@ -350,7 +371,17 @@ namespace Gear::Core
 
 		void discardPendingPassStates();
 
+		void resetPendingWindowStates();
+
+		void flushPendingClears();
+
 		void flushPendingRenderStates();
+
+		void flushPendingVertexBuffers();
+
+		void flushPendingIndexBuffer();
+
+		void flushPendingRenderTargets();
 
 		void flushGraphicsPassStates();
 
@@ -367,6 +398,34 @@ namespace Gear::Core
 
 		std::array<PendingShaderState, static_cast<size_t>(D3D12Core::ShaderType::TYPECOUNT)>
 			pendingShaderStates;
+
+		std::array<Resource::VertexBufferDesc, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT>
+			pendingVertexBuffers{};
+
+		uint32_t pendingVertexBufferMask = 0u;
+
+		Resource::IndexBufferDesc pendingIndexBuffer{};
+
+		bool indexBufferDirty = false;
+
+		enum class PendingRenderTargetKind : uint8_t
+		{
+			NONE,
+			DEFAULT,
+			CUSTOM
+		};
+
+		PendingRenderTargetKind pendingRenderTargetKind = PendingRenderTargetKind::NONE;
+
+		Utils::StaticVector<Resource::RenderTargetDesc, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
+			pendingRenderTargets{ TOSTRING(pendingRenderTargets) };
+
+		Resource::DepthStencilDesc pendingDepthStencil{};
+
+		Utils::StaticVector<PendingClearRenderTarget, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
+			pendingRenderTargetClears{ TOSTRING(pendingRenderTargetClears) };
+
+		PendingDepthClear pendingDepthClear;
 
 		//三态设置延迟到 draw 提交
 		uint32_t pendingBlendStateId;
@@ -386,17 +445,6 @@ namespace Gear::Core
 
 		D3D12Core::ComputeState* pendingComputeState;
 
-		//以下是用于每次draw call或dispatch call的临时资源
-
-		uint64_t renderTargetHandlesPtrOffset;
-
-		uint64_t renderTargetFormatsPtrOffset;
-
-		uint64_t vertexBufferViewsPtrOffset;
-
-		uint64_t renderTargetDescsPtrOffset;
-
-		uint64_t vertexBufferDescsPtrOffset;
 	};
 
 	template<size_t N>
@@ -1026,30 +1074,23 @@ namespace Gear::Core
 			THROWLOG(LOGERROR() << "无法绑定超过" << D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT << "个渲染目标");
 		}
 
-		for (uint32_t i = 0; i < N; i++)
+#ifdef _DEBUG
+		if (pendingRenderTargetKind != PendingRenderTargetKind::NONE)
 		{
-			graphicsCommandExecuter->pushRenderTargetDesc(renderTargets[i]);
+			LOGWARNING() << "侦测到同一批次内重复设置了渲染目标，后写设置将覆盖先写设置";
+		}
+#endif
 
-			graphicsCommandExecuter->pushRenderTargetHandle(renderTargets[i].rtvHandle);
+		pendingRenderTargets.clear();
 
-			graphicsCommandExecuter->pushRenderTargetFormat(renderTargets[i].rtvFormat);
+		for (uint32_t i = 0; i < static_cast<uint32_t>(N); i++)
+		{
+			pendingRenderTargets.push(renderTargets[i]);
 		}
 
-		auto* const command = SetRenderTargetsCommand::acquire();
+		pendingDepthStencil = depthStencil;
 
-		command->set(renderTargetDescsPtrOffset,
-		             renderTargetHandlesPtrOffset,
-		             renderTargetFormatsPtrOffset,
-		             N,
-		             depthStencil);
-
-		pushGraphicsCommand(command);
-
-		renderTargetDescsPtrOffset = graphicsCommandExecuter->getRenderTargetDescsWriteLocation();
-
-		renderTargetHandlesPtrOffset = graphicsCommandExecuter->getRenderTargetHandlesWriteLocation();
-
-		renderTargetFormatsPtrOffset = graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
+		pendingRenderTargetKind = PendingRenderTargetKind::CUSTOM;
 	}
 
 	template<size_t N>
@@ -1062,22 +1103,26 @@ namespace Gear::Core
 			                    << "个顶点缓冲");
 		}
 
-		for (uint32_t i = 0; i < N; i++)
-		{
-			graphicsCommandExecuter->pushVertexBufferDesc(vertexBuffers[i]);
+		uint32_t slotMask = 0u;
 
-			graphicsCommandExecuter->pushVertexBufferView(vertexBuffers[i].vbv);
+		for (uint32_t i = 0; i < static_cast<uint32_t>(N); i++)
+		{
+			slotMask |= 1u << (startSlot + i);
 		}
 
-		auto* const command = SetVertexBuffersCommand::acquire();
+#ifdef _DEBUG
+		if ((pendingVertexBufferMask & slotMask) != 0u)
+		{
+			LOGWARNING() << "侦测到同一批次内重复设置了顶点缓冲槽位，后写设置将覆盖先写设置";
+		}
+#endif
 
-		command->set(vertexBufferDescsPtrOffset, vertexBufferViewsPtrOffset, N, startSlot);
+		for (uint32_t i = 0; i < static_cast<uint32_t>(N); i++)
+		{
+			pendingVertexBuffers[startSlot + i] = vertexBuffers[i];
+		}
 
-		pushGraphicsCommand(command);
-
-		vertexBufferDescsPtrOffset = graphicsCommandExecuter->getVertexBufferDescsWriteLocation();
-
-		vertexBufferViewsPtrOffset = graphicsCommandExecuter->getVertexBufferViewsWriteLocation();
+		pendingVertexBufferMask |= slotMask;
 	}
 }
 

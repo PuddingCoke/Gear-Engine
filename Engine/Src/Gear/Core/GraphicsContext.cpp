@@ -231,32 +231,34 @@ namespace Gear::Core
 
 	void GraphicsContext::setRenderTargets(const Resource::DepthStencilDesc& depthStencil)
 	{
-		auto* const command = SetRenderTargetsCommand::acquire();
+#ifdef _DEBUG
+		if (pendingRenderTargetKind != PendingRenderTargetKind::NONE)
+		{
+			LOGWARNING() << "侦测到同一批次内重复设置了渲染目标，后写设置将覆盖先写设置";
+		}
+#endif
 
-		command->set(renderTargetDescsPtrOffset,
-		             renderTargetHandlesPtrOffset,
-		             renderTargetFormatsPtrOffset,
-		             0,
-		             depthStencil);
+		pendingRenderTargets.clear();
 
-		pushGraphicsCommand(command);
+		pendingDepthStencil = depthStencil;
+
+		pendingRenderTargetKind = PendingRenderTargetKind::CUSTOM;
 	}
 
 	void GraphicsContext::setDefRenderTarget()
 	{
-		graphicsCommandExecuter->pushRenderTargetFormat(Graphics::backBufferFormat);
+#ifdef _DEBUG
+		if (pendingRenderTargetKind != PendingRenderTargetKind::NONE)
+		{
+			LOGWARNING() << "侦测到同一批次内重复设置了渲染目标，后写设置将覆盖先写设置";
+		}
+#endif
 
-		auto* const command = SetDefRenderTargetCommand::acquire();
+		pendingRenderTargets.clear();
 
-		command->set(renderTargetDescsPtrOffset,
-		             renderTargetHandlesPtrOffset,
-		             renderTargetFormatsPtrOffset,
-		             1,
-		             Resource::DepthStencilDesc{});
+		pendingDepthStencil = {};
 
-		pushGraphicsCommand(command);
-
-		renderTargetFormatsPtrOffset = graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
+		pendingRenderTargetKind = PendingRenderTargetKind::DEFAULT;
 	}
 
 	void GraphicsContext::clearDefRenderTargetInstant(const float clearValue[4])
@@ -270,11 +272,36 @@ namespace Gear::Core
 
 	void GraphicsContext::clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4])
 	{
-		auto* const command = ClearRenderTargetCommand::acquire();
+		for (uint32_t i = 0; i < static_cast<uint32_t>(pendingRenderTargetClears.size()); i++)
+		{
+			PendingClearRenderTarget& clear = pendingRenderTargetClears[i];
 
-		command->set(desc, clearValue);
+			if (clear.desc.transitionDesc.texture == desc.transitionDesc.texture &&
+			    clear.desc.transitionDesc.mipSlice == desc.transitionDesc.mipSlice)
+			{
+#ifdef _DEBUG
+				LOGWARNING() << "侦测到同一批次内重复清除同一个渲染目标，后写清除值将覆盖先写清除值";
+#endif
 
-		pushGraphicsCommand(command);
+				for (uint32_t j = 0; j < 4u; j++)
+				{
+					clear.clearValue[j] = clearValue[j];
+				}
+
+				return;
+			}
+		}
+
+		PendingClearRenderTarget clear{};
+
+		clear.desc = desc;
+
+		for (uint32_t i = 0; i < 4u; i++)
+		{
+			clear.clearValue[i] = clearValue[i];
+		}
+
+		pendingRenderTargetClears.push(clear);
 	}
 
 	void GraphicsContext::clearRenderTargetInstant(const Resource::RenderTargetDesc& desc,
@@ -291,11 +318,30 @@ namespace Gear::Core
 	                                        const float depth,
 	                                        const uint8_t stencil)
 	{
-		auto* const command = ClearDepthStencilCommand::acquire();
+		if (pendingRenderTargetKind != PendingRenderTargetKind::CUSTOM ||
+		    pendingDepthStencil.transitionDesc.texture == nullptr)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "clearDepthStencil 调用前没有通过 setRenderTargets 设置深度模板缓冲，已丢弃";
+#endif
 
-		command->set(Resource::DepthStencilDesc{}, flags, depth, stencil);
+			return;
+		}
 
-		pushGraphicsCommand(command);
+#ifdef _DEBUG
+		if (pendingDepthClear.dirty)
+		{
+			LOGWARNING() << "侦测到同一批次内重复清除了深度模板缓冲，后写清除设置将覆盖先写清除设置";
+		}
+#endif
+
+		pendingDepthClear.dirty = true;
+
+		pendingDepthClear.flags = flags;
+
+		pendingDepthClear.depth = depth;
+
+		pendingDepthClear.stencil = stencil;
 	}
 
 	void GraphicsContext::clearDepthStencilInstant(const Resource::DepthStencilDesc& desc,
@@ -312,11 +358,16 @@ namespace Gear::Core
 
 	void GraphicsContext::setIndexBuffer(const Resource::IndexBufferDesc& indexBuffer)
 	{
-		auto* const command = SetIndexBufferCommand::acquire();
+#ifdef _DEBUG
+		if (indexBufferDirty)
+		{
+			LOGWARNING() << "侦测到同一批次内重复设置了索引缓冲，后写设置将覆盖先写设置";
+		}
+#endif
 
-		command->set(indexBuffer);
+		pendingIndexBuffer = indexBuffer;
 
-		pushGraphicsCommand(command);
+		indexBufferDirty = true;
 	}
 
 	void GraphicsContext::setPrimitiveTopology(const D3D12_PRIMITIVE_TOPOLOGY topology)
@@ -567,15 +618,7 @@ namespace Gear::Core
 
 		discardPendingPassStates();
 
-		renderTargetHandlesPtrOffset = graphicsCommandExecuter->getRenderTargetHandlesWriteLocation();
-
-		renderTargetFormatsPtrOffset = graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
-
-		vertexBufferViewsPtrOffset = graphicsCommandExecuter->getVertexBufferViewsWriteLocation();
-
-		renderTargetDescsPtrOffset = graphicsCommandExecuter->getRenderTargetDescsWriteLocation();
-
-		vertexBufferDescsPtrOffset = graphicsCommandExecuter->getVertexBufferDescsWriteLocation();
+		resetPendingWindowStates();
 
 		CommandPoolRegistry::resetAll();
 	}
@@ -777,6 +820,78 @@ namespace Gear::Core
 		discardPendingDrawStates();
 	}
 
+	void GraphicsContext::resetPendingWindowStates()
+	{
+#ifdef _DEBUG
+		if (pendingRenderTargetKind != PendingRenderTargetKind::NONE)
+		{
+			LOGWARNING() << "侦测到未提交的渲染目标设置，已丢弃";
+		}
+
+		if (pendingRenderTargetClears.size() != 0u)
+		{
+			LOGWARNING() << "侦测到未提交的渲染目标清除设置，已丢弃";
+		}
+
+		if (pendingDepthClear.dirty)
+		{
+			LOGWARNING() << "侦测到未提交的深度模板清除设置，已丢弃";
+		}
+
+		if (pendingVertexBufferMask != 0u)
+		{
+			LOGWARNING() << "侦测到未提交的顶点缓冲设置，已丢弃";
+		}
+
+		if (indexBufferDirty)
+		{
+			LOGWARNING() << "侦测到未提交的索引缓冲设置，已丢弃";
+		}
+#endif
+
+		pendingRenderTargets.clear();
+
+		pendingDepthStencil = {};
+
+		pendingRenderTargetKind = PendingRenderTargetKind::NONE;
+
+		pendingRenderTargetClears.clear();
+
+		pendingDepthClear.dirty = false;
+
+		pendingVertexBufferMask = 0u;
+
+		indexBufferDirty = false;
+	}
+
+	void GraphicsContext::flushPendingClears()
+	{
+		for (const PendingClearRenderTarget& clear : pendingRenderTargetClears)
+		{
+			auto* const command = ClearRenderTargetCommand::acquire();
+
+			command->set(clear.desc, clear.clearValue.data());
+
+			pushGraphicsCommand(command);
+		}
+
+		pendingRenderTargetClears.clear();
+
+		if (pendingDepthClear.dirty)
+		{
+			auto* const command = ClearDepthStencilCommand::acquire();
+
+			command->set(Resource::DepthStencilDesc{},
+			             pendingDepthClear.flags,
+			             pendingDepthClear.depth,
+			             pendingDepthClear.stencil);
+
+			pushGraphicsCommand(command);
+
+			pendingDepthClear.dirty = false;
+		}
+	}
+
 	void GraphicsContext::flushGraphicsPassStates()
 	{
 		discardPendingComputePipelineState();
@@ -793,6 +908,14 @@ namespace Gear::Core
 
 			pendingGraphicsState = nullptr;
 		}
+
+		flushPendingRenderTargets();
+
+		flushPendingClears();
+
+		flushPendingVertexBuffers();
+
+		flushPendingIndexBuffer();
 
 		flushShaderConstants<D3D12Core::ShaderType::VERTEX>();
 
@@ -855,6 +978,129 @@ namespace Gear::Core
 		flushShaderConstants<D3D12Core::ShaderType::COMPUTE>();
 
 		flushShaderConstantBuffer<D3D12Core::ShaderType::COMPUTE>();
+	}
+
+	void GraphicsContext::flushPendingRenderTargets()
+	{
+		if (pendingRenderTargetKind == PendingRenderTargetKind::NONE)
+		{
+			return;
+		}
+
+		if (pendingRenderTargetKind == PendingRenderTargetKind::DEFAULT)
+		{
+			const uint64_t formatOffset =
+				graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
+
+			graphicsCommandExecuter->pushRenderTargetFormat(Graphics::backBufferFormat);
+
+			auto* const command = SetDefRenderTargetCommand::acquire();
+
+			command->set(0ull, 0ull, formatOffset, 1u, Resource::DepthStencilDesc{});
+
+			pushGraphicsCommand(command);
+		}
+		else
+		{
+			const uint64_t descOffset =
+				graphicsCommandExecuter->getRenderTargetDescsWriteLocation();
+
+			const uint64_t handleOffset =
+				graphicsCommandExecuter->getRenderTargetHandlesWriteLocation();
+
+			const uint64_t formatOffset =
+				graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
+
+			const uint32_t count = static_cast<uint32_t>(pendingRenderTargets.size());
+
+			for (uint32_t i = 0; i < count; i++)
+			{
+				const Resource::RenderTargetDesc& renderTarget = pendingRenderTargets[i];
+
+				graphicsCommandExecuter->pushRenderTargetDesc(renderTarget);
+
+				graphicsCommandExecuter->pushRenderTargetHandle(renderTarget.rtvHandle);
+
+				graphicsCommandExecuter->pushRenderTargetFormat(renderTarget.rtvFormat);
+			}
+
+			auto* const command = SetRenderTargetsCommand::acquire();
+
+			command->set(descOffset, handleOffset, formatOffset, count, pendingDepthStencil);
+
+			pushGraphicsCommand(command);
+		}
+
+		pendingRenderTargets.clear();
+
+		pendingDepthStencil = {};
+
+		pendingRenderTargetKind = PendingRenderTargetKind::NONE;
+	}
+
+	void GraphicsContext::flushPendingVertexBuffers()
+	{
+		constexpr uint32_t maxSlots =
+			static_cast<uint32_t>(D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT);
+
+		uint32_t remainingSlots = pendingVertexBufferMask;
+
+		while (remainingSlots)
+		{
+			const uint32_t startSlot = Utils::Math::bitScanForward(remainingSlots);
+
+			const uint32_t shiftedSlots = remainingSlots >> startSlot;
+
+			const uint32_t firstZero = Utils::Math::bitScanForward(~shiftedSlots);
+
+			const uint32_t count = firstZero == UINT32_MAX ? (maxSlots - startSlot) : firstZero;
+
+			const uint32_t runMask =
+				count == maxSlots ?
+					0xFFFFFFFFu :
+					(((1u << count) - 1u) << startSlot);
+
+			remainingSlots &= ~runMask;
+
+			const uint64_t descOffset =
+				graphicsCommandExecuter->getVertexBufferDescsWriteLocation();
+
+			const uint64_t viewOffset =
+				graphicsCommandExecuter->getVertexBufferViewsWriteLocation();
+
+			for (uint32_t i = 0; i < count; i++)
+			{
+				const Resource::VertexBufferDesc& desc = pendingVertexBuffers[startSlot + i];
+
+				graphicsCommandExecuter->pushVertexBufferDesc(desc);
+
+				graphicsCommandExecuter->pushVertexBufferView(desc.vbv);
+			}
+
+			auto* const command = SetVertexBuffersCommand::acquire();
+
+			command->set(descOffset, viewOffset, count, startSlot);
+
+			pushGraphicsCommand(command);
+		}
+
+		pendingVertexBufferMask = 0u;
+	}
+
+	void GraphicsContext::flushPendingIndexBuffer()
+	{
+		if (!indexBufferDirty)
+		{
+			return;
+		}
+
+		auto* const command = SetIndexBufferCommand::acquire();
+
+		command->set(pendingIndexBuffer);
+
+		pushGraphicsCommand(command);
+
+		indexBufferDirty = false;
 	}
 
 	void GraphicsContext::flushPendingRenderStates()

@@ -276,14 +276,6 @@ namespace Gear::Core
 		//只修改登记容器并调用 D3D12 API，切回图形管线时再按容器恢复登记
 		const bool inCompute = computeState != nullptr;
 
-		//一个批次内只允许设置一次渲染目标
-		if (pendingBindRenderTarget)
-		{
-			THROWLOG(LOGERROR() << "同一个 draw call 内重复设置了渲染目标！");
-		}
-
-		pendingBindRenderTarget = true;
-
 		switchGraphicsPipelineState = true;
 
 		cachedRenderTargetFormatsPtrOffset = renderTargetFormatsPtrOffset;
@@ -382,14 +374,6 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::setDefRenderTarget(const uint64_t renderTargetFormatsPtrOffset)
 	{
-		//一个批次内只允许设置一次渲染目标
-		if (pendingBindRenderTarget)
-		{
-			THROWLOG(LOGERROR() << "同一个 draw call 内重复设置了渲染目标！");
-		}
-
-		pendingBindRenderTarget = true;
-
 		//默认渲染目标不经过 RTV 描述，解绑旧的渲染目标即可
 		for (const auto& desc : renderTargetResources)
 		{
@@ -520,14 +504,6 @@ namespace Gear::Core
 
 			const uint32_t bit = 1u << slot;
 
-			//同一个 draw call 内不允许重复绑定同一个槽位的顶点缓冲
-			if (pendingBindVertexBufferMask & bit)
-			{
-				THROWLOG(LOGERROR() << "同一个 draw call 内重复绑定了槽位为" << slot << "的顶点缓冲！");
-			}
-
-			pendingBindVertexBufferMask |= bit;
-
 			//用户重设了该槽位，不需要在 draw 前解绑
 			pendingResetVertexBufferMask &= ~bit;
 
@@ -574,14 +550,6 @@ namespace Gear::Core
 		//计算管线不经过 IA 与 OM 阶段，此时窗口状态不登记进绑定状态机
 		//只修改登记容器并调用 D3D12 API，切回图形管线时再按容器恢复登记
 		const bool inCompute = computeState != nullptr;
-
-		//同一个 draw call 内不允许重复绑定索引缓冲
-		if (pendingBindIndexBuffer)
-		{
-			THROWLOG(LOGERROR() << "同一个 draw call 内重复绑定了索引缓冲！");
-		}
-
-		pendingBindIndexBuffer = true;
 
 		//用户重设了索引缓冲，不需要在 draw 前解绑
 		pendingResetIndexBuffer = false;
@@ -1293,8 +1261,6 @@ namespace Gear::Core
 			indexBufferResource = {};
 
 			pendingResetIndexBuffer = false;
-
-			pendingBindIndexBuffer = false;
 		}
 
 		//解除顶点缓冲
@@ -1322,8 +1288,6 @@ namespace Gear::Core
 			vertexBufferResourceValid = 0u;
 
 			pendingResetVertexBufferMask = 0u;
-
-			pendingBindVertexBufferMask = 0u;
 		}
 
 		//解除渲染目标
@@ -1338,8 +1302,6 @@ namespace Gear::Core
 		if (flushStates)
 		{
 			renderTargetResources.clear();
-
-			pendingBindRenderTarget = false;
 		}
 
 		//解除深度模板缓冲
@@ -1547,8 +1509,6 @@ namespace Gear::Core
 			pendingResetIndexBuffer = false;
 		}
 
-		pendingBindIndexBuffer = false;
-
 		//本批次用户没有重新设置这些槽位的顶点缓冲，draw 前必须解绑
 		if (pendingResetVertexBufferMask)
 		{
@@ -1580,10 +1540,6 @@ namespace Gear::Core
 
 			pendingResetVertexBufferMask = 0u;
 		}
-
-		pendingBindVertexBufferMask = 0u;
-
-		pendingBindRenderTarget = false;
 
 		flushRenderTargetClearDescs();
 

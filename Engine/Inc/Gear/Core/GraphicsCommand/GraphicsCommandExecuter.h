@@ -411,26 +411,11 @@ namespace Gear::Core
 
 		uint64_t pendingResetComputeRootCBVMask = 0ull;
 
-		//同一批次内不允许重复设置同一个根常量缓冲槽位，这里记录本批次已设置过的根参数
-		//根签名最多 64 个 DWORD，且每个根参数至少占用 1 个 DWORD，因此索引一定小于 64
-		uint64_t pendingBindGraphicsRootCBVMask = 0ull;
-
-		uint64_t pendingBindComputeRootCBVMask = 0ull;
-
 		//记录是否真的要在 draw 之前重置索引缓冲
 		bool pendingResetIndexBuffer = false;
 
-		//一个批次内不允许重复设置索引缓冲
-		bool pendingBindIndexBuffer = false;
-
 		//记录是否真的要在 draw 之前重置顶点缓冲，一个 bit 对应一个槽位
 		uint32_t pendingResetVertexBufferMask = 0u;
-
-		//一个批次内不允许重复设置同一个槽位的顶点缓冲
-		uint32_t pendingBindVertexBufferMask = 0u;
-
-		//一个批次内只允许设置一次渲染目标
-		bool pendingBindRenderTarget = false;
 
 		//以下是用于每次draw call或dispatch call的临时资源
 
@@ -756,32 +741,10 @@ namespace Gear::Core
 	{
 		if constexpr (IsGraphicsRootSignature)
 		{
-			//同一个draw call内不允许重复绑定同一个根参数
-			const uint64_t bit = 1ull << rootParameterIndex;
-
-			if ((pendingBindGraphicsRootCBVMask & bit) != 0ull)
-			{
-				THROWLOG(LOGERROR() << "同一个 draw call 内重复绑定了根参数索引为" << rootParameterIndex
-				                    << "的常量缓冲！");
-			}
-
-			pendingBindGraphicsRootCBVMask |= bit;
-
 			graphicsRootConstantBufferDescs.push({ rootParameterIndex, gpuAddress });
 		}
 		else
 		{
-			//同一个draw call内不允许重复绑定同一个根参数
-			const uint64_t bit = 1ull << rootParameterIndex;
-
-			if ((pendingBindComputeRootCBVMask & bit) != 0ull)
-			{
-				THROWLOG(LOGERROR() << "同一个 dispatch call 内重复绑定了根参数索引为" << rootParameterIndex
-				                    << "的常量缓冲！");
-			}
-
-			pendingBindComputeRootCBVMask |= bit;
-
 			computeRootConstantBufferDescs.push({ rootParameterIndex, gpuAddress });
 		}
 	}
@@ -803,8 +766,6 @@ namespace Gear::Core
 			}
 
 			graphicsRootConstantBufferDescs.clear();
-
-			pendingBindGraphicsRootCBVMask = 0ull;
 
 			//剩下的位说明用户在 draw 前没有重新设置这些根常量缓冲，此时才真正置 0
 			while (pendingResetGraphicsRootCBVMask)
@@ -833,8 +794,6 @@ namespace Gear::Core
 			}
 
 			computeRootConstantBufferDescs.clear();
-
-			pendingBindComputeRootCBVMask = 0ull;
 
 			//剩下的位说明用户在 dispatch 前没有重新设置这些根常量缓冲，此时才真正置 0
 			while (pendingResetComputeRootCBVMask)
