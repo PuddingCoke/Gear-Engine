@@ -96,15 +96,17 @@ namespace Gear::Core
 		void setScissorRect(const int32_t left, const int32_t top, const int32_t right, const int32_t bottom);
 
 		//以下的方法用于设置每个着色器独享的根常量
-		//GraphicsContext(GraphicsCommandGenerator) 需要保证 setShaderConstants 调用仅在 Draw/Dispatch 之前
 
 		template<D3D12Core::ShaderType ShaderType>
 		void setShaderConstants(const uint64_t dataPtrOffset,
 		                        const uint32_t numConstantValues,
 		                        const uint32_t constantWriteOffset,
-		                        const uint64_t descPtrOffset,
-		                        const uint32_t descCount,
 		                        const uint32_t resetFlags);
+
+		template<D3D12Core::ShaderType ShaderType>
+		void setShaderResources(const uint64_t descPtrOffset,
+		                        const uint32_t descCount,
+		                        const uint32_t descWriteOffset);
 
 		template<D3D12Core::ShaderType ShaderType>
 		void setConstantBuffer(const Resource::ConstantBufferDesc::TransitionDesc& constantBuffer,
@@ -173,11 +175,9 @@ namespace Gear::Core
 		                         const uint32_t* const srcBegin,
 		                         const uint32_t count);
 
-		void pushShaderConstant(const D3D12Core::ShaderType shaderType, const uint32_t value);
-
-		void pushShaderResourceDesc(const D3D12Core::ShaderType shaderType,
-		                            const Resource::ShaderResourceDesc& desc,
-		                            const uint32_t constantWriteOffset);
+		void pushShaderResourceDescs(const D3D12Core::ShaderType shaderType,
+		                             const Resource::ShaderResourceDesc::TransitionDesc* const srcBegin,
+		                             const uint32_t count);
 
 		void pushRenderTargetDesc(const Resource::RenderTargetDesc& desc);
 
@@ -482,7 +482,7 @@ namespace Gear::Core
 		std::vector<uint32_t> shaderConstants[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
 		//按 Draw/Dispatch Call 顺序缓存每 set*SConstants Call 需要改变的着色器资源
-		std::vector<std::pair<Resource::ShaderResourceDesc::TransitionDesc, uint32_t>>
+		std::vector<Resource::ShaderResourceDesc::TransitionDesc>
 			shaderResourceDescs[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
 		//按 SetRenderTargets 调用顺序缓存一帧需要设置的渲染目标
@@ -559,8 +559,6 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::setShaderConstants(const uint64_t dataPtrOffset,
 	                                                 const uint32_t numConstantValues,
 	                                                 const uint32_t constantWriteOffset,
-	                                                 const uint64_t descPtrOffset,
-	                                                 const uint32_t descCount,
 	                                                 const uint32_t resetFlags)
 	{
 		constantsWriteCheck(ShaderType, numConstantValues, constantWriteOffset);
@@ -597,13 +595,20 @@ namespace Gear::Core
 
 			resetMask &= resetMask - 1u;
 		}
+	}
+
+	template<D3D12Core::ShaderType ShaderType>
+	void GraphicsCommandExecuter::setShaderResources(const uint64_t descPtrOffset,
+	                                                 const uint32_t descCount,
+	                                                 const uint32_t descWriteOffset)
+	{
+		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
 		for (uint32_t i = 0; i < descCount; i++)
 		{
-			const std::pair<Resource::ShaderResourceDesc::TransitionDesc, uint32_t>& desc =
-				shaderResourceDescs[shaderIndex][descPtrOffset + i];
-
-			bindRootConstantSlot(ShaderType, desc.second, desc.first);
+			bindRootConstantSlot(ShaderType,
+			                     descWriteOffset + i,
+			                     shaderResourceDescs[shaderIndex][descPtrOffset + i]);
 		}
 	}
 

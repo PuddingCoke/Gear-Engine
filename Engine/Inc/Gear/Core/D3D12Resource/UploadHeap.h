@@ -25,6 +25,8 @@ namespace Gear::Core::D3D12Resource
 
 		virtual ~UploadHeap();
 
+		uint64_t getSize() const;
+
 		bool getMapped();
 
 		void map();

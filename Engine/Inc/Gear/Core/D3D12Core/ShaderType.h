@@ -58,6 +58,31 @@ namespace Gear::Core::D3D12Core
 		TYPECOUNT, //不包含库类型，因为它不是可执行的
 		LIBRARY //库
 	};
+
+	inline const char* getShaderTypeName(const ShaderType shaderType)
+	{
+		switch (shaderType)
+		{
+			case ShaderType::VERTEX:
+				return "顶点着色器";
+			case ShaderType::HULL:
+				return "外壳着色器";
+			case ShaderType::DOMAIN:
+				return "域着色器";
+			case ShaderType::GEOMETRY:
+				return "几何着色器";
+			case ShaderType::PIXEL:
+				return "像素着色器";
+			case ShaderType::COMPUTE:
+				return "计算着色器";
+			case ShaderType::AMPLIFICATION:
+				return "放大着色器";
+			case ShaderType::MESH:
+				return "网格着色器";
+			default:
+				return "未知着色器";
+		}
+	}
 }
 
 #endif // !_GEAR_CORE_D3D12CORE_SHADERTYPE_H_

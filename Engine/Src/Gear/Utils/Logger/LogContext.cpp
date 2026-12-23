@@ -404,6 +404,13 @@ namespace Gear::Utils::Logger
 			packArgument("<SUCCESS>");
 
 			break;
+		case LogType::LOG_WARNING:
+
+			packArgument(LogColor::warningColor);
+
+			packArgument("<WARNING>");
+
+			break;
 		case LogType::LOG_ERROR:
 
 			packArgument(LogColor::errorColor);

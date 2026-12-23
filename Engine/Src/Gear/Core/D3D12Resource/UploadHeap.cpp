@@ -27,6 +27,11 @@ namespace Gear::Core::D3D12Resource
 		}
 	}
 
+	uint64_t UploadHeap::getSize() const
+	{
+		return size;
+	}
+
 	bool UploadHeap::getMapped()
 	{
 		return dstPtr != nullptr;

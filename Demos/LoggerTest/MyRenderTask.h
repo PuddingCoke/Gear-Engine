@@ -80,7 +80,9 @@ protected:
 
 	void recordCommand() override
 	{
-		context->clearDefRenderTargetInstant(DirectX::Colors::Cyan);
+		LOGWARNING() << "警告测试";
+
+		THROWLOG(LOGERROR() << "错误测试");
 	}
 
 private:

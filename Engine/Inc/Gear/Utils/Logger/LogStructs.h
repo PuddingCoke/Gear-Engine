@@ -10,6 +10,7 @@ namespace Gear::Utils::Logger
 	enum class LogType
 	{
 		LOG_SUCCESS,
+		LOG_WARNING,
 		LOG_ERROR,
 		LOG_ENGINE,
 		LOG_USER
@@ -71,6 +72,8 @@ namespace Gear::Utils::Logger
 		static const LogColor functionNameColor;
 
 		static const LogColor successColor;
+
+		static const LogColor warningColor;
 
 		static const LogColor errorColor;
 

@@ -143,6 +143,10 @@ using Gear::Utils::Logger::LogNewLine;
 #define LOGUSER() \
 	Gear::Utils::Logger::Log(TOSHORTFUNCNAME(__FUNCTION__), Gear::Utils::Logger::LogType::LOG_USER)
 
+#define LOGWARNING() \
+	Gear::Utils::Logger::Log(TOSHORTFUNCNAME(__FUNCTION__), Gear::Utils::Logger::LogType::LOG_WARNING) \
+		<< __FILE__ << "LINE" << static_cast<int32_t>(__LINE__)
+
 #define LOGERROR() \
 	Gear::Utils::Logger::Log(TOSHORTFUNCNAME(__FUNCTION__), Gear::Utils::Logger::LogType::LOG_ERROR) \
 		<< __FILE__ << "LINE" << static_cast<int32_t>(__LINE__)

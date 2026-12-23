@@ -46,7 +46,9 @@ namespace Gear::Core
 		pendingDepthStencilStateId(D3D12Core::INVALID_STATE_ID),
 		blendStateDirty(false),
 		rasterizerStateDirty(false),
-		depthStencilStateDirty(false)
+		depthStencilStateDirty(false),
+		pendingGraphicsState(nullptr),
+		pendingComputeState(nullptr)
 	{
 	}
 
@@ -58,6 +60,22 @@ namespace Gear::Core
 	                                   const void* const data,
 	                                   const uint32_t size)
 	{
+		if (size == 0u)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到更新缓冲的大小为0，已丢弃本次更新";
+#endif
+
+			return;
+		}
+
+		const uint64_t uploadHeapSize = updateResources.uploadHeap->getSize();
+
+		if (size > uploadHeapSize)
+		{
+			THROWLOG(LOGERROR() << "侦测到更新缓冲的大小" << size << "超出上传堆的大小" << uploadHeapSize);
+		}
+
 		updateResources.uploadHeap->update(0, data, size);
 
 		const Resource::BufferUpdateDesc updateDesc = {
@@ -177,20 +195,16 @@ namespace Gear::Core
 
 	void GraphicsContext::setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState)
 	{
-		auto* const command = SetGraphicsPipelineStateCommand::acquire();
+		discardPendingPassStates();
 
-		command->set(graphicsPipelineState);
-
-		pushGraphicsCommand(command);
+		pendingGraphicsState = &graphicsPipelineState;
 	}
 
 	void GraphicsContext::setPipelineState(D3D12Core::ComputeState& computePipelineState)
 	{
-		auto* const command = SetComputePipelineStateCommand::acquire();
+		discardPendingPassStates();
 
-		command->set(computePipelineState);
-
-		pushGraphicsCommand(command);
+		pendingComputeState = &computePipelineState;
 	}
 
 	void GraphicsContext::setBlendState(const D3D12_BLEND_DESC& blendState)
@@ -400,24 +414,19 @@ namespace Gear::Core
 	                           const uint32_t startVertexLocation,
 	                           const uint32_t startInstanceLocation)
 	{
-		flushShaderConstants<D3D12Core::ShaderType::VERTEX>();
+		if (vertexCountPerInstance == 0u || instanceCount == 0u)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到绘制数量为0，vertexCountPerInstance=" << vertexCountPerInstance
+			             << "instanceCount=" << instanceCount << "，已跳过本次绘制并丢弃未提交的绘制状态";
+#endif
 
-		flushShaderConstants<D3D12Core::ShaderType::HULL>();
+			discardPendingDrawStates();
 
-		flushShaderConstants<D3D12Core::ShaderType::DOMAIN>();
+			return;
+		}
 
-		flushShaderConstants<D3D12Core::ShaderType::GEOMETRY>();
-
-		flushShaderConstants<D3D12Core::ShaderType::PIXEL>();
-
-		flushShaderConstants<D3D12Core::ShaderType::AMPLIFICATION>();
-
-		flushShaderConstants<D3D12Core::ShaderType::MESH>();
-
-		//根参数设置指令重排序到 SetPipelineState 后
-		flushSetRootParameterCommands();
-
-		flushPendingRenderStates();
+		flushGraphicsPassStates();
 
 		auto* const command = DrawCommand::acquire();
 
@@ -440,24 +449,19 @@ namespace Gear::Core
 	                                  const int32_t baseVertexLocation,
 	                                  const uint32_t startInstanceLocation)
 	{
-		flushShaderConstants<D3D12Core::ShaderType::VERTEX>();
+		if (indexCountPerInstance == 0u || instanceCount == 0u)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到索引绘制数量为0，indexCountPerInstance=" << indexCountPerInstance
+			             << "instanceCount=" << instanceCount << "，已跳过本次绘制并丢弃未提交的绘制状态";
+#endif
 
-		flushShaderConstants<D3D12Core::ShaderType::HULL>();
+			discardPendingDrawStates();
 
-		flushShaderConstants<D3D12Core::ShaderType::DOMAIN>();
+			return;
+		}
 
-		flushShaderConstants<D3D12Core::ShaderType::GEOMETRY>();
-
-		flushShaderConstants<D3D12Core::ShaderType::PIXEL>();
-
-		flushShaderConstants<D3D12Core::ShaderType::AMPLIFICATION>();
-
-		flushShaderConstants<D3D12Core::ShaderType::MESH>();
-
-		//根参数设置指令重排序到 SetPipelineState 后
-		flushSetRootParameterCommands();
-
-		flushPendingRenderStates();
+		flushGraphicsPassStates();
 
 		auto* const command = DrawIndexedCommand::acquire();
 
@@ -474,10 +478,20 @@ namespace Gear::Core
 	                                  const uint32_t threadGroupCountY,
 	                                  const uint32_t threadGroupCountZ)
 	{
-		flushShaderConstants<D3D12Core::ShaderType::COMPUTE>();
+		if (threadGroupCountX == 0u || threadGroupCountY == 0u || threadGroupCountZ == 0u)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到线程组数量为0，threadGroupCount=(" << threadGroupCountX << ", "
+			             << threadGroupCountY << ", " << threadGroupCountZ
+			             << ")，已跳过本次分发并丢弃未提交的计算状态";
+#endif
 
-		//根参数设置指令重排序到 SetPipelineState 后
-		flushSetRootParameterCommands();
+			discardPendingDrawStates();
+
+			return;
+		}
+
+		flushComputePassStates();
 
 		auto* const command = DispatchGrpCommand::acquire();
 
@@ -492,10 +506,20 @@ namespace Gear::Core
 	                                  const uint32_t dispatchThreadCountY,
 	                                  const uint32_t dispatchThreadCountZ)
 	{
-		flushShaderConstants<D3D12Core::ShaderType::COMPUTE>();
+		if (dispatchThreadCountX == 0u || dispatchThreadCountY == 0u || dispatchThreadCountZ == 0u)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到线程数量为0，dispatchThreadCount=(" << dispatchThreadCountX << ", "
+			             << dispatchThreadCountY << ", " << dispatchThreadCountZ
+			             << ")，已跳过本次分发并丢弃未提交的计算状态";
+#endif
 
-		//根参数设置指令重排序到 SetPipelineState 后
-		flushSetRootParameterCommands();
+			discardPendingDrawStates();
+
+			return;
+		}
+
+		flushComputePassStates();
 
 		auto* const command = DispatchDimCommand::acquire();
 
@@ -541,22 +565,7 @@ namespace Gear::Core
 			         << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？");
 		}
 
-		if (setRootParameterCommands.size())
-		{
-			THROWLOG(LOGERROR() << "侦测到" << COLORIZEVAR(setRootParameterCommands)
-			                    << "非空，是否忘记调用 draw/dispatch 命令？");
-		}
-
-		if (blendStateDirty || rasterizerStateDirty || depthStencilStateDirty)
-		{
-			THROWLOG(LOGERROR() << "侦测到未提交的渲染状态设置，是否忘记调用 draw/drawIndexed 命令？");
-		}
-
-		pendingBlendStateId = D3D12Core::INVALID_STATE_ID;
-
-		pendingRasterizerStateId = D3D12Core::INVALID_STATE_ID;
-
-		pendingDepthStencilStateId = D3D12Core::INVALID_STATE_ID;
+		discardPendingPassStates();
 
 		renderTargetHandlesPtrOffset = graphicsCommandExecuter->getRenderTargetHandlesWriteLocation();
 
@@ -568,26 +577,13 @@ namespace Gear::Core
 
 		vertexBufferDescsPtrOffset = graphicsCommandExecuter->getVertexBufferDescsWriteLocation();
 
-		for (uint32_t i = 0; i < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); i++)
-		{
-			shaderConstantsPtrOffsets[i] = graphicsCommandExecuter->getShaderConstantsWriteLocation(
-				static_cast<D3D12Core::ShaderType>(i));
-
-			shaderConstantsStartOffsets[i] = UINT32_MAX;
-
-			numShaderConstantsValues[i] = 0;
-
-			shaderConstantsWrittenMask[i] = 0u;
-
-			shaderResourceDescsPtrOffsets[i] = graphicsCommandExecuter->getShaderResourceDescsWriteLocation(
-				static_cast<D3D12Core::ShaderType>(i));
-		}
-
 		CommandPoolRegistry::resetAll();
 	}
 
 	void GraphicsContext::end()
 	{
+		discardPendingPassStates();
+
 		// 处理默认索引表更新
 		if (indexTableUpdateList.size())
 		{
@@ -640,23 +636,225 @@ namespace Gear::Core
 		return graphicsCommandExecuter->getCommandList();
 	}
 
-	void GraphicsContext::flushSetRootParameterCommands()
+	bool GraphicsContext::discardPendingShaderState(const uint32_t shaderIndex)
 	{
-		if (setRootParameterCommands.size())
-		{
-			for (auto* const command : setRootParameterCommands)
-			{
-				pushGraphicsCommand(command);
-			}
+		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
 
-			setRootParameterCommands.clear();
+		const bool hasConstants = shaderState.writtenMask != 0u;
+
+		const bool hasRootCBV = shaderState.pendingRootCBV.kind != PendingRootCBV::Kind::NONE;
+
+		if (!hasConstants && !hasRootCBV)
+		{
+			shaderState.writtenMask = 0u;
+
+			shaderState.descriptorMask = 0u;
+
+			return false;
 		}
 
-		//本批次的根参数已全部下发，新的批次的写入检测重新开始
+#ifdef _DEBUG
+		const D3D12Core::ShaderType shaderType = static_cast<D3D12Core::ShaderType>(shaderIndex);
+
+		if (hasConstants)
+		{
+			LOGWARNING() << "侦测到未提交的" << D3D12Core::getShaderTypeName(shaderType)
+			             << "常量设置，已丢弃";
+		}
+
+		if (hasRootCBV)
+		{
+			LOGWARNING() << "侦测到未提交的" << D3D12Core::getShaderTypeName(shaderType)
+			             << "根常量缓冲设置，已丢弃";
+		}
+#endif
+
+		shaderState.pendingRootCBV.kind = PendingRootCBV::Kind::NONE;
+
+		shaderState.writtenMask = 0u;
+
+		shaderState.descriptorMask = 0u;
+
+		return true;
+	}
+
+	bool GraphicsContext::discardPendingShaderStates()
+	{
+		bool discarded = false;
+
 		for (uint32_t i = 0; i < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); i++)
 		{
-			shaderConstantsWrittenMask[i] = 0u;
+			if (discardPendingShaderState(i))
+			{
+				discarded = true;
+			}
 		}
+
+		return discarded;
+	}
+
+	bool GraphicsContext::discardPendingRenderStates()
+	{
+		const bool discarded = blendStateDirty || rasterizerStateDirty || depthStencilStateDirty;
+
+#ifdef _DEBUG
+		if (blendStateDirty)
+		{
+			LOGWARNING() << "侦测到未提交的混合状态设置，已丢弃";
+		}
+
+		if (rasterizerStateDirty)
+		{
+			LOGWARNING() << "侦测到未提交的光栅化状态设置，已丢弃";
+		}
+
+		if (depthStencilStateDirty)
+		{
+			LOGWARNING() << "侦测到未提交的深度模板状态设置，已丢弃";
+		}
+#endif
+
+		pendingBlendStateId = D3D12Core::INVALID_STATE_ID;
+
+		pendingRasterizerStateId = D3D12Core::INVALID_STATE_ID;
+
+		pendingDepthStencilStateId = D3D12Core::INVALID_STATE_ID;
+
+		blendStateDirty = false;
+
+		rasterizerStateDirty = false;
+
+		depthStencilStateDirty = false;
+
+		return discarded;
+	}
+
+	bool GraphicsContext::discardPendingGraphicsPipelineState()
+	{
+		if (pendingGraphicsState == nullptr)
+		{
+			return false;
+		}
+
+#ifdef _DEBUG
+		LOGWARNING() << "侦测到未提交的图形管线状态设置，已丢弃";
+#endif
+
+		pendingGraphicsState = nullptr;
+
+		return true;
+	}
+
+	bool GraphicsContext::discardPendingComputePipelineState()
+	{
+		if (pendingComputeState == nullptr)
+		{
+			return false;
+		}
+
+#ifdef _DEBUG
+		LOGWARNING() << "侦测到未提交的计算管线状态设置，已丢弃";
+#endif
+
+		pendingComputeState = nullptr;
+
+		return true;
+	}
+
+	void GraphicsContext::discardPendingDrawStates()
+	{
+		discardPendingShaderStates();
+
+		discardPendingRenderStates();
+	}
+
+	void GraphicsContext::discardPendingPassStates()
+	{
+		discardPendingGraphicsPipelineState();
+
+		discardPendingComputePipelineState();
+
+		discardPendingDrawStates();
+	}
+
+	void GraphicsContext::flushGraphicsPassStates()
+	{
+		discardPendingComputePipelineState();
+
+		discardPendingShaderState(static_cast<uint32_t>(D3D12Core::ShaderType::COMPUTE));
+
+		if (pendingGraphicsState)
+		{
+			auto* const command = SetGraphicsPipelineStateCommand::acquire();
+
+			command->set(*pendingGraphicsState);
+
+			pushGraphicsCommand(command);
+
+			pendingGraphicsState = nullptr;
+		}
+
+		flushShaderConstants<D3D12Core::ShaderType::VERTEX>();
+
+		flushShaderConstantBuffer<D3D12Core::ShaderType::VERTEX>();
+
+		flushShaderConstants<D3D12Core::ShaderType::HULL>();
+
+		flushShaderConstantBuffer<D3D12Core::ShaderType::HULL>();
+
+		flushShaderConstants<D3D12Core::ShaderType::DOMAIN>();
+
+		flushShaderConstantBuffer<D3D12Core::ShaderType::DOMAIN>();
+
+		flushShaderConstants<D3D12Core::ShaderType::GEOMETRY>();
+
+		flushShaderConstantBuffer<D3D12Core::ShaderType::GEOMETRY>();
+
+		flushShaderConstants<D3D12Core::ShaderType::PIXEL>();
+
+		flushShaderConstantBuffer<D3D12Core::ShaderType::PIXEL>();
+
+		flushShaderConstants<D3D12Core::ShaderType::AMPLIFICATION>();
+
+		flushShaderConstantBuffer<D3D12Core::ShaderType::AMPLIFICATION>();
+
+		flushShaderConstants<D3D12Core::ShaderType::MESH>();
+
+		flushShaderConstantBuffer<D3D12Core::ShaderType::MESH>();
+
+		flushPendingRenderStates();
+	}
+
+	void GraphicsContext::flushComputePassStates()
+	{
+		discardPendingGraphicsPipelineState();
+
+		constexpr uint32_t computeIndex = static_cast<uint32_t>(D3D12Core::ShaderType::COMPUTE);
+
+		for (uint32_t i = 0; i < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); i++)
+		{
+			if (i != computeIndex)
+			{
+				discardPendingShaderState(i);
+			}
+		}
+
+		discardPendingRenderStates();
+
+		if (pendingComputeState)
+		{
+			auto* const command = SetComputePipelineStateCommand::acquire();
+
+			command->set(*pendingComputeState);
+
+			pushGraphicsCommand(command);
+
+			pendingComputeState = nullptr;
+		}
+
+		flushShaderConstants<D3D12Core::ShaderType::COMPUTE>();
+
+		flushShaderConstantBuffer<D3D12Core::ShaderType::COMPUTE>();
 	}
 
 	void GraphicsContext::flushPendingRenderStates()

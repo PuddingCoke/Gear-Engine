@@ -15,9 +15,13 @@
 
 #include <Gear/Core/GraphicsCommand/SetShaderConstantsCommand.h>
 
+#include <Gear/Core/GraphicsCommand/SetShaderResourcesCommand.h>
+
 #include <Gear/Core/GraphicsCommand/SetShaderIndexTableCommand.h>
 
 #include <Gear/Core/GraphicsCommand/SetVertexBuffersCommand.h>
+
+#include <array>
 
 //创建一个作用域，内置默认值为 0 的临时偏移 co
 //每个着色器的常量设置对应一个 SETCONSTS 宏
@@ -271,6 +275,37 @@ namespace Gear::Core
 
 	private:
 
+		struct PendingRootCBV
+		{
+			enum class Kind : uint8_t
+			{
+				NONE,
+				CONSTANT_BUFFER,
+				INDEX_TABLE
+			};
+
+			Kind kind = Kind::NONE;
+
+			Resource::ConstantBufferDesc constantBuffer{};
+
+			Resource::IndexTableDesc indexTable{};
+		};
+
+		struct PendingShaderState
+		{
+			std::array<uint32_t, D3D12Core::RootSignature::maxPerShaderConstants> constants{};
+
+			std::array<Resource::ShaderResourceDesc::TransitionDesc,
+			           D3D12Core::RootSignature::maxPerShaderConstants>
+				descriptors{};
+
+			PendingRootCBV pendingRootCBV;
+
+			uint32_t writtenMask = 0u;
+
+			uint32_t descriptorMask = 0u;
+		};
+
 		//从提供的ShaderResourceDesc提取索引到shaderConstants
 		template<D3D12Core::ShaderType ShaderType, size_t N>
 		void setShaderConstants(const Resource::ShaderResourceDesc (&descs)[N], uint32_t& offset);
@@ -282,14 +317,44 @@ namespace Gear::Core
 		void flushShaderConstants();
 
 		template<D3D12Core::ShaderType ShaderType>
+		void pushShaderConstantsCommand(const uint64_t dataPtrOffset,
+		                                const uint32_t numConstantValues,
+		                                const uint32_t constantWriteOffset,
+		                                const uint32_t resetFlags);
+
+		template<D3D12Core::ShaderType ShaderType>
+		void pushShaderResourcesCommand(const uint64_t descPtrOffset,
+		                                const uint32_t descCount,
+		                                const uint32_t descWriteOffset);
+
+		template<D3D12Core::ShaderType ShaderType>
 		void setShaderConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer);
 
 		template<D3D12Core::ShaderType ShaderType>
 		void setShaderConstantBuffer(const Resource::IndexTableDesc& indexTable);
 
-		void flushSetRootParameterCommands();
+		template<D3D12Core::ShaderType ShaderType>
+		void flushShaderConstantBuffer();
+
+		bool discardPendingShaderState(const uint32_t shaderIndex);
+
+		bool discardPendingShaderStates();
+
+		bool discardPendingRenderStates();
+
+		bool discardPendingGraphicsPipelineState();
+
+		bool discardPendingComputePipelineState();
+
+		void discardPendingDrawStates();
+
+		void discardPendingPassStates();
 
 		void flushPendingRenderStates();
+
+		void flushGraphicsPassStates();
+
+		void flushComputePassStates();
 
 		GraphicsCommandExecuterPtr graphicsCommandExecuter;
 
@@ -300,15 +365,10 @@ namespace Gear::Core
 		//用于自动更新默认类型的索引表
 		std::vector<Resource::IndexTableDesc> indexTableUpdateList;
 
-		//需要重排序常量设置指令和根常量缓冲设置指令，因为用户可能在任意位置调用 SetPipelineState，而 SetPipelineState 可能改变根签名
-		//对于根常量来说这会导致当前设置的常量失效，因此必须重排序根常量设置到 SetPipelineState 后
-		//对于根常量缓冲来说，当前的实现会引用当前已绑定的根签名，一旦根常量缓冲设置调用在 SetPipelineState 之前，那么会使用之前绑定的根签名
-		//最多有 D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perConstantDWORD 个根参数设置指令，因为单个 RootSignature 有双字大小限制
-		Utils::StaticVector<GraphicsCommand*,
-		                    D3D12Core::RootSignature::maxDWORD / D3D12Core::RootSignature::perConstantDWORD>
-			setRootParameterCommands{ TOSTRING(setRootParameterCommands) };
+		std::array<PendingShaderState, static_cast<size_t>(D3D12Core::ShaderType::TYPECOUNT)>
+			pendingShaderStates;
 
-		//三态设置也需要重排序到 SetPipelineState 后，因为它们会覆盖当前图形管线状态的默认三态
+		//三态设置延迟到 draw 提交
 		uint32_t pendingBlendStateId;
 
 		uint32_t pendingRasterizerStateId;
@@ -321,6 +381,11 @@ namespace Gear::Core
 
 		bool depthStencilStateDirty;
 
+		//待提交的管线状态，在第一个有效的 draw/dispatch 时才生成命令
+		D3D12Core::GraphicsState* pendingGraphicsState;
+
+		D3D12Core::ComputeState* pendingComputeState;
+
 		//以下是用于每次draw call或dispatch call的临时资源
 
 		uint64_t renderTargetHandlesPtrOffset;
@@ -329,20 +394,9 @@ namespace Gear::Core
 
 		uint64_t vertexBufferViewsPtrOffset;
 
-		uint64_t shaderResourceDescsPtrOffsets[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
-
 		uint64_t renderTargetDescsPtrOffset;
 
 		uint64_t vertexBufferDescsPtrOffset;
-
-		uint64_t shaderConstantsPtrOffsets[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
-
-		uint32_t numShaderConstantsValues[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
-
-		uint32_t shaderConstantsStartOffsets[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
-
-		//本批次（一次 draw call 或 dispatch call）内已经写入过的常量位置
-		uint32_t shaderConstantsWrittenMask[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 	};
 
 	template<size_t N>
@@ -458,41 +512,39 @@ namespace Gear::Core
 		{
 			const uint64_t end = static_cast<uint64_t>(offset) + N - 1u;
 
-			THROWLOG(LOGERROR() << "侦测到写入区间[" << offset << ", " << end
-			                    << "]超出单个着色器的根常量上限" << (maxConstants - 1u));
+			THROWLOG(LOGERROR() << "侦测到写入区间[" << offset << ", " << end << "]超出单个着色器的根常量上限"
+			                    << (maxConstants - 1u));
 		}
 
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
-		if (shaderConstantsStartOffsets[shaderIndex] == UINT32_MAX)
+		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
+
+		const uint32_t resetFlags =
+			static_cast<uint32_t>(((1ull << static_cast<uint32_t>(N)) - 1ull) << offset);
+
+#ifdef _DEBUG
+		if ((shaderState.writtenMask & resetFlags) != 0u)
 		{
-			shaderConstantsStartOffsets[shaderIndex] = offset;
+			LOGWARNING() << "侦测到同一批次内重复写入了" << D3D12Core::getShaderTypeName(ShaderType)
+			             << "的常量位置，后写设置将覆盖先写设置";
+		}
+#endif
+
+		for (uint32_t i = 0; i < static_cast<uint32_t>(N); i++)
+		{
+			const uint32_t slot = offset + i;
+
+			shaderState.constants[slot] = descs[i].resourceIndex;
+
+			shaderState.descriptors[slot] = descs[i].transitionDesc;
 		}
 
-		const uint32_t expectedOffset =
-			shaderConstantsStartOffsets[shaderIndex] + numShaderConstantsValues[shaderIndex];
+		shaderState.writtenMask |= resetFlags;
 
-		//使用expectedOffset来检测是否有非连续写入
-		//如有则结束当前的批次写入
-		if (expectedOffset != offset)
-		{
-			flushShaderConstants<ShaderType>();
+		shaderState.descriptorMask |= resetFlags;
 
-			setShaderConstants<ShaderType>(descs, offset);
-		}
-		else
-		{
-			for (uint32_t i = 0; i < N; i++)
-			{
-				graphicsCommandExecuter->pushShaderResourceDesc(ShaderType, descs[i], offset + i);
-
-				graphicsCommandExecuter->pushShaderConstant(ShaderType, descs[i].resourceIndex);
-			}
-
-			offset += N;
-
-			numShaderConstantsValues[shaderIndex] += N;
-		}
+		offset += static_cast<uint32_t>(N);
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -516,36 +568,178 @@ namespace Gear::Core
 		{
 			const uint64_t end = static_cast<uint64_t>(offset) + numValues - 1u;
 
-			THROWLOG(LOGERROR() << "侦测到写入区间[" << offset << ", " << end
-			                    << "]超出单个着色器的根常量上限" << (maxConstants - 1u));
+			THROWLOG(LOGERROR() << "侦测到写入区间[" << offset << ", " << end << "]超出单个着色器的根常量上限"
+			                    << (maxConstants - 1u));
 		}
 
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
-		if (shaderConstantsStartOffsets[shaderIndex] == UINT32_MAX)
+		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
+
+		const uint32_t resetFlags = static_cast<uint32_t>(((1ull << numValues) - 1ull) << offset);
+
+#ifdef _DEBUG
+		if ((shaderState.writtenMask & resetFlags) != 0u)
 		{
-			shaderConstantsStartOffsets[shaderIndex] = offset;
+			LOGWARNING() << "侦测到同一批次内重复写入了" << D3D12Core::getShaderTypeName(ShaderType)
+			             << "的常量位置，后写设置将覆盖先写设置";
+		}
+#endif
+
+		const uint32_t* const values = static_cast<const uint32_t*>(data);
+
+		for (uint32_t i = 0; i < numValues; i++)
+		{
+			shaderState.constants[offset + i] = values[i];
 		}
 
-		const uint32_t expectedOffset =
-			shaderConstantsStartOffsets[shaderIndex] + numShaderConstantsValues[shaderIndex];
+		shaderState.writtenMask |= resetFlags;
 
-		//使用expectedOffset来检测是否有非连续写入
-		//如有则结束当前的批次写入
-		if (expectedOffset != offset)
+		shaderState.descriptorMask &= ~resetFlags;
+
+		offset += numValues;
+	}
+
+	template<D3D12Core::ShaderType ShaderType>
+	inline void GraphicsContext::pushShaderConstantsCommand(const uint64_t dataPtrOffset,
+	                                                        const uint32_t numConstantValues,
+	                                                        const uint32_t constantWriteOffset,
+	                                                        const uint32_t resetFlags)
+	{
+		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
 		{
-			flushShaderConstants<ShaderType>();
+			auto* const command = SetVSConstantsCommand::acquire();
 
-			setShaderConstants<ShaderType>(numValues, data, offset);
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
+
+			pushGraphicsCommand(command);
 		}
-		else
+		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
 		{
-			graphicsCommandExecuter->pushShaderConstants(
-				ShaderType, static_cast<const uint32_t*>(data), numValues);
+			auto* const command = SetHSConstantsCommand::acquire();
 
-			offset += numValues;
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
 
-			numShaderConstantsValues[shaderIndex] += numValues;
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
+		{
+			auto* const command = SetDSConstantsCommand::acquire();
+
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
+		{
+			auto* const command = SetGSConstantsCommand::acquire();
+
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
+		{
+			auto* const command = SetPSConstantsCommand::acquire();
+
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
+		{
+			auto* const command = SetCSConstantsCommand::acquire();
+
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
+		{
+			auto* const command = SetASConstantsCommand::acquire();
+
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
+		{
+			auto* const command = SetMSConstantsCommand::acquire();
+
+			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
+
+			pushGraphicsCommand(command);
+		}
+	}
+
+	template<D3D12Core::ShaderType ShaderType>
+	inline void GraphicsContext::pushShaderResourcesCommand(const uint64_t descPtrOffset,
+	                                                        const uint32_t descCount,
+	                                                        const uint32_t descWriteOffset)
+	{
+		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
+		{
+			auto* const command = SetVSResourcesCommand::acquire();
+
+			command->set(descPtrOffset, descCount, descWriteOffset);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
+		{
+			auto* const command = SetHSResourcesCommand::acquire();
+
+			command->set(descPtrOffset, descCount, descWriteOffset);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
+		{
+			auto* const command = SetDSResourcesCommand::acquire();
+
+			command->set(descPtrOffset, descCount, descWriteOffset);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
+		{
+			auto* const command = SetGSResourcesCommand::acquire();
+
+			command->set(descPtrOffset, descCount, descWriteOffset);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
+		{
+			auto* const command = SetPSResourcesCommand::acquire();
+
+			command->set(descPtrOffset, descCount, descWriteOffset);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
+		{
+			auto* const command = SetCSResourcesCommand::acquire();
+
+			command->set(descPtrOffset, descCount, descWriteOffset);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
+		{
+			auto* const command = SetASResourcesCommand::acquire();
+
+			command->set(descPtrOffset, descCount, descWriteOffset);
+
+			pushGraphicsCommand(command);
+		}
+		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
+		{
+			auto* const command = SetMSResourcesCommand::acquire();
+
+			command->set(descPtrOffset, descCount, descWriteOffset);
+
+			pushGraphicsCommand(command);
 		}
 	}
 
@@ -554,265 +748,273 @@ namespace Gear::Core
 	{
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
-		if (numShaderConstantsValues[shaderIndex] == 0)
-		{
-			shaderConstantsStartOffsets[shaderIndex] = UINT32_MAX;
+		constexpr uint32_t maxConstants = D3D12Core::RootSignature::maxPerShaderConstants;
 
-			return;
+		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
+
+		uint32_t remainingWritten = shaderState.writtenMask;
+
+		while (remainingWritten)
+		{
+			const uint32_t startSlot = Utils::Math::bitScanForward(remainingWritten);
+
+			const uint32_t shiftedWritten = remainingWritten >> startSlot;
+
+			const uint32_t firstZero = Utils::Math::bitScanForward(~shiftedWritten);
+
+			const uint32_t numConstantValues =
+				firstZero == UINT32_MAX ? (maxConstants - startSlot) : firstZero;
+
+			const uint32_t resetFlags =
+				numConstantValues == maxConstants ?
+					0xFFFFFFFFu :
+					(((1u << numConstantValues) - 1u) << startSlot);
+
+			remainingWritten &= ~resetFlags;
+
+			const uint64_t dataOffset = graphicsCommandExecuter->getShaderConstantsWriteLocation(ShaderType);
+
+			graphicsCommandExecuter->pushShaderConstants(
+				ShaderType, shaderState.constants.data() + startSlot, numConstantValues);
+
+			pushShaderConstantsCommand<ShaderType>(
+				dataOffset, numConstantValues, startSlot, resetFlags);
 		}
 
-		const uint64_t dataPtrOffset = shaderConstantsPtrOffsets[shaderIndex];
-
-		const uint32_t numConstantValues = numShaderConstantsValues[shaderIndex];
-
-		const uint32_t constantWriteOffset = shaderConstantsStartOffsets[shaderIndex];
-
-		const uint64_t descPtrOffset = shaderResourceDescsPtrOffsets[shaderIndex];
-
-		const uint64_t descWriteLocation =
+		const uint64_t descBaseOffset =
 			graphicsCommandExecuter->getShaderResourceDescsWriteLocation(ShaderType);
 
-		const uint32_t descCount = static_cast<uint32_t>(descWriteLocation - descPtrOffset);
+		uint32_t remainingDescs = shaderState.descriptorMask;
 
-		shaderResourceDescsPtrOffsets[shaderIndex] = descWriteLocation;
+		uint32_t descIndex = 0u;
 
-		//本批写入覆盖的槽位都要先失效
-		const uint32_t resetFlags =
-			static_cast<uint32_t>(((1ull << numConstantValues) - 1ull) << constantWriteOffset);
-
-		if ((shaderConstantsWrittenMask[shaderIndex] & resetFlags) != 0u)
+		while (remainingDescs)
 		{
-			constexpr const char* shaderName =
-				ShaderType == D3D12Core::ShaderType::VERTEX ? "顶点着色器" :
-				ShaderType == D3D12Core::ShaderType::HULL ? "外壳着色器" :
-				ShaderType == D3D12Core::ShaderType::DOMAIN ? "域着色器" :
-				ShaderType == D3D12Core::ShaderType::GEOMETRY ? "几何着色器" :
-				ShaderType == D3D12Core::ShaderType::PIXEL ? "像素着色器" :
-				ShaderType == D3D12Core::ShaderType::COMPUTE ? "计算着色器" :
-				ShaderType == D3D12Core::ShaderType::AMPLIFICATION ? "放大着色器" :
-				ShaderType == D3D12Core::ShaderType::MESH ? "网格着色器" : "未知着色器";
+			const uint32_t descStartSlot = Utils::Math::bitScanForward(remainingDescs);
 
-			THROWLOG(LOGERROR() << "侦测到同一批次内重复写入了" << shaderName << "的常量位置！");
+			const uint32_t shiftedDescs = remainingDescs >> descStartSlot;
+
+			const uint32_t descFirstZero = Utils::Math::bitScanForward(~shiftedDescs);
+
+			const uint32_t descCount =
+				descFirstZero == UINT32_MAX ? (maxConstants - descStartSlot) : descFirstZero;
+
+			const uint32_t descRunMask =
+				descCount == maxConstants ?
+					0xFFFFFFFFu :
+					(((1u << descCount) - 1u) << descStartSlot);
+
+			remainingDescs &= ~descRunMask;
+
+			graphicsCommandExecuter->pushShaderResourceDescs(
+				ShaderType, shaderState.descriptors.data() + descStartSlot, descCount);
+
+			pushShaderResourcesCommand<ShaderType>(
+				descBaseOffset + descIndex, descCount, descStartSlot);
+
+			descIndex += descCount;
 		}
 
-		shaderConstantsWrittenMask[shaderIndex] |= resetFlags;
+		shaderState.writtenMask = 0u;
 
-		shaderConstantsPtrOffsets[shaderIndex] =
-			graphicsCommandExecuter->getShaderConstantsWriteLocation(ShaderType);
-
-		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
-		{
-			auto* const command = SetVSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-		{
-			auto* const command = SetHSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-		{
-			auto* const command = SetDSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-		{
-			auto* const command = SetGSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			auto* const command = SetPSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-		{
-			auto* const command = SetCSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-		{
-			auto* const command = SetASConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-		{
-			auto* const command = SetMSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, descPtrOffset, descCount, resetFlags);
-
-			setRootParameterCommands.push(command);
-		}
-
-		shaderConstantsStartOffsets[shaderIndex] = UINT32_MAX;
-
-		numShaderConstantsValues[shaderIndex] = 0;
+		shaderState.descriptorMask = 0u;
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
 	void GraphicsContext::setShaderConstantBuffer(const Resource::ConstantBufferDesc& constantBuffer)
 	{
-		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
+		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
+
+		PendingRootCBV& pendingRootCBV = pendingShaderStates[shaderIndex].pendingRootCBV;
+
+		if (pendingRootCBV.kind != PendingRootCBV::Kind::NONE)
 		{
-			auto* const command = SetVSConstantBufferCommand::acquire();
-
-			command->set(constantBuffer);
-
-			setRootParameterCommands.push(command);
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到重复设置" << D3D12Core::getShaderTypeName(ShaderType)
+			             << "的根常量缓冲，已丢弃之前的设置";
+#endif
 		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-		{
-			auto* const command = SetHSConstantBufferCommand::acquire();
 
-			command->set(constantBuffer);
+		pendingRootCBV.kind = PendingRootCBV::Kind::CONSTANT_BUFFER;
 
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-		{
-			auto* const command = SetDSConstantBufferCommand::acquire();
-
-			command->set(constantBuffer);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-		{
-			auto* const command = SetGSConstantBufferCommand::acquire();
-
-			command->set(constantBuffer);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			auto* const command = SetPSConstantBufferCommand::acquire();
-
-			command->set(constantBuffer);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-		{
-			auto* const command = SetCSConstantBufferCommand::acquire();
-
-			command->set(constantBuffer);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-		{
-			auto* const command = SetASConstantBufferCommand::acquire();
-
-			command->set(constantBuffer);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-		{
-			auto* const command = SetMSConstantBufferCommand::acquire();
-
-			command->set(constantBuffer);
-
-			setRootParameterCommands.push(command);
-		}
+		pendingRootCBV.constantBuffer = constantBuffer;
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
 	void GraphicsContext::setShaderConstantBuffer(const Resource::IndexTableDesc& indexTable)
 	{
-		if (indexTable.updater && !indexTable.updater->getInCheckedList())
-		{
-			indexTable.updater->setInCheckedList(true);
+		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
-			indexTableUpdateList.push_back(indexTable);
+		PendingRootCBV& pendingRootCBV = pendingShaderStates[shaderIndex].pendingRootCBV;
+
+		if (pendingRootCBV.kind != PendingRootCBV::Kind::NONE)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到重复设置" << D3D12Core::getShaderTypeName(ShaderType)
+			             << "的根常量缓冲，已丢弃之前的设置";
+#endif
 		}
 
-		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
+		pendingRootCBV.kind = PendingRootCBV::Kind::INDEX_TABLE;
+
+		pendingRootCBV.indexTable = indexTable;
+	}
+
+	template<D3D12Core::ShaderType ShaderType>
+	void GraphicsContext::flushShaderConstantBuffer()
+	{
+		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
+
+		PendingRootCBV& pendingRootCBV = pendingShaderStates[shaderIndex].pendingRootCBV;
+
+		if (pendingRootCBV.kind == PendingRootCBV::Kind::NONE)
 		{
-			auto* const command = SetVSIndexTableCommand::acquire();
-
-			command->set(indexTable);
-
-			setRootParameterCommands.push(command);
+			return;
 		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
+
+		if (pendingRootCBV.kind == PendingRootCBV::Kind::CONSTANT_BUFFER)
 		{
-			auto* const command = SetHSIndexTableCommand::acquire();
+			if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
+			{
+				auto* const command = SetVSConstantBufferCommand::acquire();
 
-			command->set(indexTable);
+				command->set(pendingRootCBV.constantBuffer);
 
-			setRootParameterCommands.push(command);
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
+			{
+				auto* const command = SetHSConstantBufferCommand::acquire();
+
+				command->set(pendingRootCBV.constantBuffer);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
+			{
+				auto* const command = SetDSConstantBufferCommand::acquire();
+
+				command->set(pendingRootCBV.constantBuffer);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
+			{
+				auto* const command = SetGSConstantBufferCommand::acquire();
+
+				command->set(pendingRootCBV.constantBuffer);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
+			{
+				auto* const command = SetPSConstantBufferCommand::acquire();
+
+				command->set(pendingRootCBV.constantBuffer);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
+			{
+				auto* const command = SetCSConstantBufferCommand::acquire();
+
+				command->set(pendingRootCBV.constantBuffer);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
+			{
+				auto* const command = SetASConstantBufferCommand::acquire();
+
+				command->set(pendingRootCBV.constantBuffer);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
+			{
+				auto* const command = SetMSConstantBufferCommand::acquire();
+
+				command->set(pendingRootCBV.constantBuffer);
+
+				pushGraphicsCommand(command);
+			}
 		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
+		else if (pendingRootCBV.kind == PendingRootCBV::Kind::INDEX_TABLE)
 		{
-			auto* const command = SetDSIndexTableCommand::acquire();
+			if (pendingRootCBV.indexTable.updater && !pendingRootCBV.indexTable.updater->getInCheckedList())
+			{
+				pendingRootCBV.indexTable.updater->setInCheckedList(true);
 
-			command->set(indexTable);
+				indexTableUpdateList.push_back(pendingRootCBV.indexTable);
+			}
 
-			setRootParameterCommands.push(command);
+			if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
+			{
+				auto* const command = SetVSIndexTableCommand::acquire();
+
+				command->set(pendingRootCBV.indexTable);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
+			{
+				auto* const command = SetHSIndexTableCommand::acquire();
+
+				command->set(pendingRootCBV.indexTable);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
+			{
+				auto* const command = SetDSIndexTableCommand::acquire();
+
+				command->set(pendingRootCBV.indexTable);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
+			{
+				auto* const command = SetGSIndexTableCommand::acquire();
+
+				command->set(pendingRootCBV.indexTable);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
+			{
+				auto* const command = SetPSIndexTableCommand::acquire();
+
+				command->set(pendingRootCBV.indexTable);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
+			{
+				auto* const command = SetCSIndexTableCommand::acquire();
+
+				command->set(pendingRootCBV.indexTable);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
+			{
+				auto* const command = SetASIndexTableCommand::acquire();
+
+				command->set(pendingRootCBV.indexTable);
+
+				pushGraphicsCommand(command);
+			}
+			else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
+			{
+				auto* const command = SetMSIndexTableCommand::acquire();
+
+				command->set(pendingRootCBV.indexTable);
+
+				pushGraphicsCommand(command);
+			}
 		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-		{
-			auto* const command = SetGSIndexTableCommand::acquire();
 
-			command->set(indexTable);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			auto* const command = SetPSIndexTableCommand::acquire();
-
-			command->set(indexTable);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-		{
-			auto* const command = SetCSIndexTableCommand::acquire();
-
-			command->set(indexTable);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-		{
-			auto* const command = SetASIndexTableCommand::acquire();
-
-			command->set(indexTable);
-
-			setRootParameterCommands.push(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-		{
-			auto* const command = SetMSIndexTableCommand::acquire();
-
-			command->set(indexTable);
-
-			setRootParameterCommands.push(command);
-		}
+		pendingRootCBV.kind = PendingRootCBV::Kind::NONE;
 	}
 
 	template<size_t N>

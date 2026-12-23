@@ -53,9 +53,11 @@ namespace Gear::Utils::Logger
 
 	const LogColor LogColor::successColor = LogColor::brightGreen;
 
+	const LogColor LogColor::warningColor = LogColor::brightYellow;
+
 	const LogColor LogColor::errorColor = LogColor::brightRed;
 
-	const LogColor LogColor::engineColor = LogColor::brightYellow;
+	const LogColor LogColor::engineColor = LogColor::brightCyan;
 
 	const LogColor LogColor::userColor = LogColor::brightWhite;
 

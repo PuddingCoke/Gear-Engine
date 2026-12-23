@@ -994,18 +994,13 @@ namespace Gear::Core
 			shaderConstants[static_cast<uint32_t>(shaderType)].end(), srcBegin, srcBegin + count);
 	}
 
-	void GraphicsCommandExecuter::pushShaderConstant(const D3D12Core::ShaderType shaderType,
-	                                                 const uint32_t value)
+	void GraphicsCommandExecuter::pushShaderResourceDescs(
+		const D3D12Core::ShaderType shaderType,
+		const Resource::ShaderResourceDesc::TransitionDesc* const srcBegin,
+		const uint32_t count)
 	{
-		shaderConstants[static_cast<uint32_t>(shaderType)].push_back(value);
-	}
-
-	void GraphicsCommandExecuter::pushShaderResourceDesc(const D3D12Core::ShaderType shaderType,
-	                                                     const Resource::ShaderResourceDesc& desc,
-	                                                     const uint32_t constantWriteOffset)
-	{
-		shaderResourceDescs[static_cast<uint32_t>(shaderType)].push_back(
-			{ desc.transitionDesc, constantWriteOffset });
+		shaderResourceDescs[static_cast<uint32_t>(shaderType)].insert(
+			shaderResourceDescs[static_cast<uint32_t>(shaderType)].end(), srcBegin, srcBegin + count);
 	}
 
 	void GraphicsCommandExecuter::pushRenderTargetDesc(const Resource::RenderTargetDesc& desc)
