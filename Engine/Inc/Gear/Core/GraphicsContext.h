@@ -33,6 +33,11 @@
 		__VA_ARGS__ \
 	}
 
+namespace Gear::Core::D3D12Resource
+{
+	class ShaderBindingInfo;
+}
+
 namespace Gear::Core
 {
 	namespace CLEARFLAG
@@ -288,6 +293,26 @@ namespace Gear::Core
 			Resource::IndexTableDesc indexTable{};
 		};
 
+		struct PendingClear
+		{
+			enum class Type : uint8_t
+			{
+				RTV,
+				DSV,
+				UAV
+			};
+
+			Type type = Type::RTV;
+
+			ClearRenderTargetDesc renderTarget{};
+
+			ClearDepthStencilDesc depthStencil{};
+
+			ClearUnorderedAccessDesc unorderedAccess{};
+
+			D3D12Resource::ShaderBindingInfo* bindingInfo = nullptr;
+		};
+
 		struct PendingShaderState
 		{
 			Utils::BitmaskArray<uint32_t, D3D12Core::RootSignature::maxPerShaderConstants> constants{
@@ -347,6 +372,19 @@ namespace Gear::Core
 
 		void resetPendingWindowStates();
 
+		D3D12Resource::ShaderBindingInfo* getClearBindingInfo(
+			const Resource::RenderTargetDesc& desc) const;
+
+		D3D12Resource::ShaderBindingInfo* getClearBindingInfo(
+			const Resource::DepthStencilDesc& desc) const;
+
+		D3D12Resource::ShaderBindingInfo* getClearBindingInfo(
+			const Resource::UnorderedAccessDesc& desc) const;
+
+		PendingClear& acquirePendingClear(D3D12Resource::ShaderBindingInfo* const bindingInfo);
+
+		void clearPendingClears();
+
 		void flushPendingClears();
 
 		void flushPendingRenderStates();
@@ -394,11 +432,7 @@ namespace Gear::Core
 
 		Resource::DepthStencilDesc pendingDepthStencil{};
 
-		std::vector<ClearRenderTargetDesc> pendingRenderTargetClears;
-
-		std::vector<ClearDepthStencilDesc> pendingDepthClears;
-
-		std::vector<ClearUnorderedAccessDesc> pendingUnorderedAccessClears;
+		std::vector<PendingClear> pendingClears;
 
 		//三态设置延迟到 draw 提交
 		uint32_t pendingBlendStateId;

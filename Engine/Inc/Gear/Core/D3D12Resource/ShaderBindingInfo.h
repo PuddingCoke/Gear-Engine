@@ -121,6 +121,12 @@ namespace Gear::Core::D3D12Resource
 
 		Usage getTargetUsage() const;
 
+		static constexpr uint32_t INVALID_PENDING_CLEAR_INDEX = ~0u;
+
+		uint32_t getPendingClearIndex() const;
+
+		void setPendingClearIndex(const uint32_t index);
+
 		//判断资源当前是否有用途，即是否在管线上被使用
 		bool isInPipeline() const;
 
@@ -149,6 +155,9 @@ namespace Gear::Core::D3D12Resource
 		uint8_t indexTableMask = 0;
 
 		uint8_t renderTargetMask = 0;
+
+		//该资源子资源在 GraphicsContext 延迟清理队列中的索引
+		uint32_t pendingClearIndex = INVALID_PENDING_CLEAR_INDEX;
 
 		//是否在检查列表中
 		bool inCheckList = false;

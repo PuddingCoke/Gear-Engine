@@ -6,6 +6,12 @@
 
 #include <Gear/Core/TOPOLOGY.h>
 
+#include <Gear/Core/D3D12Resource/Buffer.h>
+
+#include <Gear/Core/D3D12Resource/Texture.h>
+
+#include <Gear/Core/D3D12Resource/ShaderBindingInfo.h>
+
 #include <Gear/Utils/Math.h>
 
 #include <Gear/Core/GraphicsCommand/ClearDepthStencilCommandBase.h>
@@ -270,26 +276,97 @@ namespace Gear::Core
 		pushGraphicsCommand(command);
 	}
 
-	void GraphicsContext::clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4])
+	D3D12Resource::ShaderBindingInfo* GraphicsContext::getClearBindingInfo(
+		const Resource::RenderTargetDesc& desc) const
 	{
-		for (ClearRenderTargetDesc& clear : pendingRenderTargetClears)
+		D3D12Resource::Texture* const texture = desc.transitionDesc.texture;
+
+		if (texture == nullptr)
 		{
-			if (clear.desc.transitionDesc.texture == desc.transitionDesc.texture &&
-			    clear.desc.transitionDesc.mipSlice == desc.transitionDesc.mipSlice)
+			return nullptr;
+		}
+
+		return &texture->getMipBindingInfo(desc.transitionDesc.mipSlice);
+	}
+
+	D3D12Resource::ShaderBindingInfo* GraphicsContext::getClearBindingInfo(
+		const Resource::DepthStencilDesc& desc) const
+	{
+		D3D12Resource::Texture* const texture = desc.transitionDesc.texture;
+
+		if (texture == nullptr)
+		{
+			return nullptr;
+		}
+
+		return &texture->getMipBindingInfo(desc.transitionDesc.mipSlice);
+	}
+
+	D3D12Resource::ShaderBindingInfo* GraphicsContext::getClearBindingInfo(
+		const Resource::UnorderedAccessDesc& desc) const
+	{
+		if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
+		{
+			D3D12Resource::Buffer* const buffer = desc.transitionDesc.bufferDesc.buffer;
+
+			return buffer ? &buffer->getBindingInfo() : nullptr;
+		}
+
+		if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::TEXTURE)
+		{
+			D3D12Resource::Texture* const texture = desc.transitionDesc.textureDesc.texture;
+
+			return texture ? &texture->getMipBindingInfo(desc.transitionDesc.textureDesc.mipSlice) : nullptr;
+		}
+
+		return nullptr;
+	}
+
+	GraphicsContext::PendingClear& GraphicsContext::acquirePendingClear(
+		D3D12Resource::ShaderBindingInfo* const bindingInfo)
+	{
+		if (bindingInfo)
+		{
+			const uint32_t index = bindingInfo->getPendingClearIndex();
+
+			if (index != D3D12Resource::ShaderBindingInfo::INVALID_PENDING_CLEAR_INDEX &&
+			    index < static_cast<uint32_t>(pendingClears.size()))
 			{
 #ifdef _DEBUG
-				LOGWARNING() << "侦测到同一批次内重复清除同一个渲染目标，后写清除值将覆盖先写清除值";
+				LOGWARNING() << "侦测到同一批次内重复请求清理同一资源，后写清理将覆盖先写清理";
 #endif
 
-				for (uint32_t j = 0; j < 4u; j++)
-				{
-					clear.clearValue[j] = clearValue[j];
-				}
+				return pendingClears[index];
+			}
 
-				return;
+			bindingInfo->setPendingClearIndex(static_cast<uint32_t>(pendingClears.size()));
+		}
+
+		PendingClear pending{};
+
+		pending.bindingInfo = bindingInfo;
+
+		pendingClears.push_back(pending);
+
+		return pendingClears.back();
+	}
+
+	void GraphicsContext::clearPendingClears()
+	{
+		for (PendingClear& clear : pendingClears)
+		{
+			if (clear.bindingInfo)
+			{
+				clear.bindingInfo->setPendingClearIndex(
+					D3D12Resource::ShaderBindingInfo::INVALID_PENDING_CLEAR_INDEX);
 			}
 		}
 
+		pendingClears.clear();
+	}
+
+	void GraphicsContext::clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4])
+	{
 		ClearRenderTargetDesc clear{};
 
 		clear.desc = desc;
@@ -299,7 +376,11 @@ namespace Gear::Core
 			clear.clearValue[i] = clearValue[i];
 		}
 
-		pendingRenderTargetClears.push_back(clear);
+		PendingClear& pending = acquirePendingClear(getClearBindingInfo(desc));
+
+		pending.type = PendingClear::Type::RTV;
+
+		pending.renderTarget = clear;
 	}
 
 	void GraphicsContext::clearDepthStencil(const Resource::DepthStencilDesc& desc,
@@ -325,7 +406,11 @@ namespace Gear::Core
 
 		clear.stencil = stencil;
 
-		pendingDepthClears.push_back(clear);
+		PendingClear& pending = acquirePendingClear(getClearBindingInfo(desc));
+
+		pending.type = PendingClear::Type::DSV;
+
+		pending.depthStencil = clear;
 	}
 
 	void GraphicsContext::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
@@ -342,7 +427,11 @@ namespace Gear::Core
 			clear.floatValues[i] = values[i];
 		}
 
-		pendingUnorderedAccessClears.push_back(clear);
+		PendingClear& pending = acquirePendingClear(getClearBindingInfo(desc));
+
+		pending.type = PendingClear::Type::UAV;
+
+		pending.unorderedAccess = clear;
 	}
 
 	void GraphicsContext::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
@@ -359,7 +448,11 @@ namespace Gear::Core
 			clear.uintValues[i] = values[i];
 		}
 
-		pendingUnorderedAccessClears.push_back(clear);
+		PendingClear& pending = acquirePendingClear(getClearBindingInfo(desc));
+
+		pending.type = PendingClear::Type::UAV;
+
+		pending.unorderedAccess = clear;
 	}
 
 	void GraphicsContext::setIndexBuffer(const Resource::IndexBufferDesc& indexBuffer)
@@ -457,7 +550,7 @@ namespace Gear::Core
 		{
 #ifdef _DEBUG
 			LOGWARNING() << "侦测到绘制数量为0，vertexCountPerInstance=" << vertexCountPerInstance
-			             << "instanceCount=" << instanceCount << "，已跳过本次绘制并丢弃未提交的绘制状态";
+						 << "instanceCount=" << instanceCount << "，已跳过本次绘制并丢弃未提交的绘制状态";
 #endif
 
 			discardPendingDrawStates();
@@ -469,10 +562,7 @@ namespace Gear::Core
 
 		auto* const command = DrawCommand::acquire();
 
-		command->set(vertexCountPerInstance,
-		             instanceCount,
-		             startVertexLocation,
-		             startInstanceLocation);
+		command->set(vertexCountPerInstance, instanceCount, startVertexLocation, startInstanceLocation);
 
 		pushGraphicsCommand(command);
 	}
@@ -492,7 +582,7 @@ namespace Gear::Core
 		{
 #ifdef _DEBUG
 			LOGWARNING() << "侦测到索引绘制数量为0，indexCountPerInstance=" << indexCountPerInstance
-			             << "instanceCount=" << instanceCount << "，已跳过本次绘制并丢弃未提交的绘制状态";
+						 << "instanceCount=" << instanceCount << "，已跳过本次绘制并丢弃未提交的绘制状态";
 #endif
 
 			discardPendingDrawStates();
@@ -521,8 +611,8 @@ namespace Gear::Core
 		{
 #ifdef _DEBUG
 			LOGWARNING() << "侦测到线程组数量为0，threadGroupCount=(" << threadGroupCountX << ", "
-			             << threadGroupCountY << ", " << threadGroupCountZ
-			             << ")，已跳过本次分发并丢弃未提交的计算状态";
+						 << threadGroupCountY << ", " << threadGroupCountZ
+						 << ")，已跳过本次分发并丢弃未提交的计算状态";
 #endif
 
 			discardPendingDrawStates();
@@ -534,9 +624,7 @@ namespace Gear::Core
 
 		auto* const command = DispatchGrpCommand::acquire();
 
-		command->set(threadGroupCountX,
-		             threadGroupCountY,
-		             threadGroupCountZ);
+		command->set(threadGroupCountX, threadGroupCountY, threadGroupCountZ);
 
 		pushGraphicsCommand(command);
 	}
@@ -549,8 +637,8 @@ namespace Gear::Core
 		{
 #ifdef _DEBUG
 			LOGWARNING() << "侦测到线程数量为0，dispatchThreadCount=(" << dispatchThreadCountX << ", "
-			             << dispatchThreadCountY << ", " << dispatchThreadCountZ
-			             << ")，已跳过本次分发并丢弃未提交的计算状态";
+						 << dispatchThreadCountY << ", " << dispatchThreadCountZ
+						 << ")，已跳过本次分发并丢弃未提交的计算状态";
 #endif
 
 			discardPendingDrawStates();
@@ -562,9 +650,7 @@ namespace Gear::Core
 
 		auto* const command = DispatchDimCommand::acquire();
 
-		command->set(dispatchThreadCountX,
-		             dispatchThreadCountY,
-		             dispatchThreadCountZ);
+		command->set(dispatchThreadCountX, dispatchThreadCountY, dispatchThreadCountZ);
 
 		pushGraphicsCommand(command);
 	}
@@ -690,13 +776,13 @@ namespace Gear::Core
 		if (hasConstants)
 		{
 			LOGWARNING() << "侦测到未提交的" << D3D12Core::getShaderTypeName(shaderType)
-			             << "常量设置，已丢弃";
+						 << "常量设置，已丢弃";
 		}
 
 		if (hasRootCBV)
 		{
 			LOGWARNING() << "侦测到未提交的" << D3D12Core::getShaderTypeName(shaderType)
-			             << "根常量缓冲设置，已丢弃";
+						 << "根常量缓冲设置，已丢弃";
 		}
 #endif
 
@@ -816,17 +902,41 @@ namespace Gear::Core
 			LOGWARNING() << "侦测到未提交的渲染目标设置，已丢弃";
 		}
 
-		if (pendingRenderTargetClears.size() != 0u)
+		bool hasRenderTargetClear = false;
+
+		bool hasDepthStencilClear = false;
+
+		bool hasUnorderedAccessClear = false;
+
+		for (const PendingClear& clear : pendingClears)
+		{
+			switch (clear.type)
+			{
+			case PendingClear::Type::RTV:
+				hasRenderTargetClear = true;
+				break;
+			case PendingClear::Type::DSV:
+				hasDepthStencilClear = true;
+				break;
+			case PendingClear::Type::UAV:
+				hasUnorderedAccessClear = true;
+				break;
+			default:
+				break;
+			}
+		}
+
+		if (hasRenderTargetClear)
 		{
 			LOGWARNING() << "侦测到未提交的渲染目标清除设置，已丢弃";
 		}
 
-		if (!pendingDepthClears.empty())
+		if (hasDepthStencilClear)
 		{
 			LOGWARNING() << "侦测到未提交的深度模板清除设置，已丢弃";
 		}
 
-		if (!pendingUnorderedAccessClears.empty())
+		if (hasUnorderedAccessClear)
 		{
 			LOGWARNING() << "侦测到未提交的无序访问清除设置，已丢弃";
 		}
@@ -848,11 +958,7 @@ namespace Gear::Core
 
 		pendingRenderTargetKind = PendingRenderTargetKind::NONE;
 
-		pendingRenderTargetClears.clear();
-
-		pendingDepthClears.clear();
-
-		pendingUnorderedAccessClears.clear();
+		clearPendingClears();
 
 		pendingVertexBuffers.clear();
 
@@ -861,38 +967,46 @@ namespace Gear::Core
 
 	void GraphicsContext::flushPendingClears()
 	{
-		for (const ClearRenderTargetDesc& clear : pendingRenderTargetClears)
+		for (const PendingClear& clear : pendingClears)
 		{
-			auto* const command = ClearRenderTargetCommand::acquire();
+			switch (clear.type)
+			{
+			case PendingClear::Type::RTV:
+			{
+				auto* const command = ClearRenderTargetCommand::acquire();
 
-			command->set(clear);
+				command->set(clear.renderTarget);
 
-			pushGraphicsCommand(command);
+				pushGraphicsCommand(command);
+
+				break;
+			}
+			case PendingClear::Type::DSV:
+			{
+				auto* const command = ClearDepthStencilCommand::acquire();
+
+				command->set(clear.depthStencil);
+
+				pushGraphicsCommand(command);
+
+				break;
+			}
+			case PendingClear::Type::UAV:
+			{
+				auto* const command = ClearUnorderedAccessCommand::acquire();
+
+				command->set(clear.unorderedAccess);
+
+				pushGraphicsCommand(command);
+
+				break;
+			}
+			default:
+				break;
+			}
 		}
 
-		pendingRenderTargetClears.clear();
-
-		for (const ClearDepthStencilDesc& clear : pendingDepthClears)
-		{
-			auto* const command = ClearDepthStencilCommand::acquire();
-
-			command->set(clear);
-
-			pushGraphicsCommand(command);
-		}
-
-		pendingDepthClears.clear();
-
-		for (const ClearUnorderedAccessDesc& clear : pendingUnorderedAccessClears)
-		{
-			auto* const command = ClearUnorderedAccessCommand::acquire();
-
-			command->set(clear);
-
-			pushGraphicsCommand(command);
-		}
-
-		pendingUnorderedAccessClears.clear();
+		clearPendingClears();
 	}
 
 	void GraphicsContext::flushGraphicsPassStates()
@@ -913,8 +1027,6 @@ namespace Gear::Core
 		}
 
 		flushPendingRenderTargets();
-
-		flushPendingClears();
 
 		flushPendingVertexBuffers();
 
@@ -949,6 +1061,8 @@ namespace Gear::Core
 		flushShaderConstantBuffer<D3D12Core::ShaderType::MESH>();
 
 		flushPendingRenderStates();
+
+		flushPendingClears();
 	}
 
 	void GraphicsContext::flushComputePassStates()
@@ -978,11 +1092,11 @@ namespace Gear::Core
 			pendingComputeState = nullptr;
 		}
 
-		flushPendingClears();
-
 		flushShaderConstants<D3D12Core::ShaderType::COMPUTE>();
 
 		flushShaderConstantBuffer<D3D12Core::ShaderType::COMPUTE>();
+
+		flushPendingClears();
 	}
 
 	void GraphicsContext::flushPendingRenderTargets()
@@ -994,8 +1108,7 @@ namespace Gear::Core
 
 		if (pendingRenderTargetKind == PendingRenderTargetKind::DEFAULT)
 		{
-			const uint64_t formatOffset =
-				graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
+			const uint64_t formatOffset = graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
 
 			graphicsCommandExecuter->pushRenderTargetFormat(Graphics::backBufferFormat);
 
@@ -1007,14 +1120,11 @@ namespace Gear::Core
 		}
 		else
 		{
-			const uint64_t descOffset =
-				graphicsCommandExecuter->getRenderTargetDescsWriteLocation();
+			const uint64_t descOffset = graphicsCommandExecuter->getRenderTargetDescsWriteLocation();
 
-			const uint64_t handleOffset =
-				graphicsCommandExecuter->getRenderTargetHandlesWriteLocation();
+			const uint64_t handleOffset = graphicsCommandExecuter->getRenderTargetHandlesWriteLocation();
 
-			const uint64_t formatOffset =
-				graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
+			const uint64_t formatOffset = graphicsCommandExecuter->getRenderTargetFormatsWriteLocation();
 
 			const uint32_t count = static_cast<uint32_t>(pendingRenderTargets.size());
 
@@ -1047,11 +1157,9 @@ namespace Gear::Core
 	{
 		pendingVertexBuffers.forEachRun([this](const uint32_t startSlot, const uint32_t count)
 		{
-			const uint64_t descOffset =
-				graphicsCommandExecuter->getVertexBufferDescsWriteLocation();
+			const uint64_t descOffset = graphicsCommandExecuter->getVertexBufferDescsWriteLocation();
 
-			const uint64_t viewOffset =
-				graphicsCommandExecuter->getVertexBufferViewsWriteLocation();
+			const uint64_t viewOffset = graphicsCommandExecuter->getVertexBufferViewsWriteLocation();
 
 			for (uint32_t i = 0; i < count; i++)
 			{

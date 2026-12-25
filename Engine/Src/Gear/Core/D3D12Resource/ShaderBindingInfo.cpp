@@ -420,6 +420,8 @@ namespace Gear::Core::D3D12Resource
 
 		indexTableMask = 0u;
 
+		pendingClearIndex = INVALID_PENDING_CLEAR_INDEX;
+
 		inCheckList = false;
 
 		inBindList = false;
@@ -445,6 +447,16 @@ namespace Gear::Core::D3D12Resource
 	ShaderBindingInfo::Usage ShaderBindingInfo::getTargetUsage() const
 	{
 		return targetUsage;
+	}
+
+	uint32_t ShaderBindingInfo::getPendingClearIndex() const
+	{
+		return pendingClearIndex;
+	}
+
+	void ShaderBindingInfo::setPendingClearIndex(const uint32_t index)
+	{
+		pendingClearIndex = index;
 	}
 
 	bool ShaderBindingInfo::isInPipeline() const
