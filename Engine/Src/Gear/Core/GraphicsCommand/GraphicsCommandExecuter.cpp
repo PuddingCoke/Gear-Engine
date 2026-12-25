@@ -340,8 +340,6 @@ namespace Gear::Core
 		{
 			if (depthStencil.transitionDesc.texture)
 			{
-				depthStencilClearDesc.setHandle(depthStencil.dsvHandle);
-
 				cachedDepthStencilFormat = depthStencil.dsvFormat;
 
 				commandList->setRenderTargets(static_cast<uint32_t>(cachedNumRenderTargets),
@@ -365,8 +363,6 @@ namespace Gear::Core
 			{
 				THROWLOG(LOGERROR() << "无法绑定空的深度模板缓冲");
 			}
-
-			depthStencilClearDesc.setHandle(depthStencil.dsvHandle);
 
 			switchGraphicsPipelineState = true;
 
@@ -418,78 +414,14 @@ namespace Gear::Core
 		commandList->clearDefRenderTarget(clearValue);
 	}
 
-	void GraphicsCommandExecuter::clearRenderTarget(const Resource::RenderTargetDesc& desc,
-	                                                const float clearValue[4])
+	void GraphicsCommandExecuter::clearRenderTarget(const ClearRenderTargetDesc& desc)
 	{
-		renderTargetClearDescs.push(RenderTargetClearDesc{
-			desc.rtvHandle, { clearValue[0], clearValue[1], clearValue[2], clearValue[3] } });
+		pendingRenderTargetClears.push_back(desc);
 	}
 
-	void GraphicsCommandExecuter::clearRenderTargetInstant(const Resource::RenderTargetDesc& desc,
-	                                                       const float clearValue[4])
+	void GraphicsCommandExecuter::clearDepthStencil(const ClearDepthStencilDesc& desc)
 	{
-		clearRenderTarget(desc, clearValue);
-
-		D3D12Resource::Texture* const texture = desc.transitionDesc.texture;
-
-		if (texture)
-		{
-			ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(desc.transitionDesc.mipSlice);
-
-			if (bindingInfo.isInPipeline() && bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::RTV)
-			{
-				if (bindingInfo.markDirty())
-				{
-					pushToDirtyList(
-						TextureBindingInfo{ texture, desc.transitionDesc.mipSlice, &bindingInfo });
-				}
-			}
-		}
-
-		setResourceState(desc.transitionDesc);
-
-		commandList->flushResourceBarriers();
-
-		flushRenderTargetClearDescs();
-	}
-
-	void GraphicsCommandExecuter::clearDepthStencil(const D3D12_CLEAR_FLAGS flags,
-	                                                const float depth,
-	                                                const uint8_t stencil)
-	{
-		depthStencilClearDesc.setClearData(flags, depth, stencil);
-	}
-
-	void GraphicsCommandExecuter::clearDepthStencilInstant(const Resource::DepthStencilDesc& desc,
-	                                                       const D3D12_CLEAR_FLAGS flags,
-	                                                       const float depth,
-	                                                       const uint8_t stencil)
-	{
-		D3D12Resource::Texture* const texture = desc.transitionDesc.texture;
-
-		if (texture)
-		{
-			ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(desc.transitionDesc.mipSlice);
-
-			if (bindingInfo.isInPipeline() && bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::DSV)
-			{
-				if (bindingInfo.markDirty())
-				{
-					pushToDirtyList(
-						TextureBindingInfo{ texture, desc.transitionDesc.mipSlice, &bindingInfo });
-				}
-			}
-		}
-
-		setResourceState(desc.transitionDesc);
-
-		commandList->flushResourceBarriers();
-
-		depthStencilClearDesc.setHandle(desc.dsvHandle);
-
-		depthStencilClearDesc.setClearData(flags, depth, stencil);
-
-		resetDepthStencilClearDesc();
+		pendingDepthClears.push_back(desc);
 	}
 
 	void GraphicsCommandExecuter::setVertexBuffers(const uint64_t vertexBufferDescsPtrOffset,
@@ -660,120 +592,31 @@ namespace Gear::Core
 		                      Utils::Math::divCeil(dispatchThreadCountZ, groupDimension.z));
 	}
 
-	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
-	                                                   const float values[4])
+	void GraphicsCommandExecuter::clearUnorderedAccess(const ClearUnorderedAccessDesc& desc)
 	{
-		if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
-		{
-			D3D12Resource::Buffer* const buffer = desc.transitionDesc.bufferDesc.buffer;
-
-			if (buffer)
-			{
-				ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
-
-				if (bindingInfo.isInPipeline() &&
-				    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV)
-				{
-					if (bindingInfo.markDirty())
-					{
-						pushToDirtyList(BufferBindingInfo{ buffer, &bindingInfo });
-					}
-				}
-			}
-		}
-		else if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::TEXTURE)
-		{
-			D3D12Resource::Texture* const texture = desc.transitionDesc.textureDesc.texture;
-
-			if (texture)
-			{
-				const uint32_t mipSlice = desc.transitionDesc.textureDesc.mipSlice;
-
-				ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
-
-				if (bindingInfo.isInPipeline() &&
-				    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV)
-				{
-					if (bindingInfo.markDirty())
-					{
-						pushToDirtyList(TextureBindingInfo{ texture, mipSlice, &bindingInfo });
-					}
-				}
-			}
-		}
-
-		setResourceState(desc.transitionDesc);
-
-		commandList->flushTransitionResources();
-
-		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(desc.resource));
-
-		commandList->flushResourceBarriers();
-
-		commandList->clearUnorderedAccessFloat(
-			desc.viewGPUHandle, desc.viewCPUHandle, desc.resource, values, 0, nullptr);
-
-		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(desc.resource));
-
-		commandList->flushResourceBarriers();
+		pendingUnorderedAccessClears.push_back(desc);
 	}
 
-	void GraphicsCommandExecuter::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
-	                                                   const uint32_t values[4])
+	void GraphicsCommandExecuter::executeUnorderedAccessClear(const ClearUnorderedAccessDesc& clear)
 	{
-		if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
+		if (clear.isFloat)
 		{
-			D3D12Resource::Buffer* const buffer = desc.transitionDesc.bufferDesc.buffer;
-
-			if (buffer)
-			{
-				ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
-
-				if (bindingInfo.isInPipeline() &&
-				    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV)
-				{
-					if (bindingInfo.markDirty())
-					{
-						pushToDirtyList(BufferBindingInfo{ buffer, &bindingInfo });
-					}
-				}
-			}
+			commandList->clearUnorderedAccessFloat(clear.desc.viewGPUHandle,
+			                                       clear.desc.viewCPUHandle,
+			                                       clear.desc.resource,
+			                                       clear.floatValues,
+			                                       0,
+			                                       nullptr);
 		}
-		else if (desc.transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::TEXTURE)
+		else
 		{
-			D3D12Resource::Texture* const texture = desc.transitionDesc.textureDesc.texture;
-
-			if (texture)
-			{
-				const uint32_t mipSlice = desc.transitionDesc.textureDesc.mipSlice;
-
-				ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
-
-				if (bindingInfo.isInPipeline() &&
-				    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV)
-				{
-					if (bindingInfo.markDirty())
-					{
-						pushToDirtyList(TextureBindingInfo{ texture, mipSlice, &bindingInfo });
-					}
-				}
-			}
+			commandList->clearUnorderedAccessUint(clear.desc.viewGPUHandle,
+			                                      clear.desc.viewCPUHandle,
+			                                      clear.desc.resource,
+			                                      clear.uintValues,
+			                                      0,
+			                                      nullptr);
 		}
-
-		setResourceState(desc.transitionDesc);
-
-		commandList->flushTransitionResources();
-
-		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(desc.resource));
-
-		commandList->flushResourceBarriers();
-
-		commandList->clearUnorderedAccessUint(
-			desc.viewGPUHandle, desc.viewCPUHandle, desc.resource, values, 0, nullptr);
-
-		commandList->pushResourceBarrier(CD3DX12_RESOURCE_BARRIER::UAV(desc.resource));
-
-		commandList->flushResourceBarriers();
 	}
 
 	void GraphicsCommandExecuter::begin()
@@ -811,6 +654,24 @@ namespace Gear::Core
 		cachedDepthStencilFormat = FMT::UNKNOWN;
 
 		cachedPrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED;
+
+		pendingRenderTargetClears.clear();
+
+		pendingDepthClears.clear();
+
+		pendingUnorderedAccessClears.clear();
+
+		renderTargetClearsAfterBarrier.clear();
+
+		depthStencilClearsAfterBarrier.clear();
+
+		unorderedAccessClearsAfterBarrier.clear();
+
+		renderTargetClearsNeedTempState.clear();
+
+		depthStencilClearsNeedTempState.clear();
+
+		unorderedAccessClearsNeedTempState.clear();
 
 		resetTrackedStates();
 
@@ -1299,36 +1160,306 @@ namespace Gear::Core
 		dirtyWindowTextureBindingInfos.clear();
 	}
 
-	void GraphicsCommandExecuter::flushRenderTargetClearDescs()
+	void GraphicsCommandExecuter::filterPendingClears()
 	{
-		if (renderTargetClearDescs.size())
+		for (const ClearRenderTargetDesc& clear : pendingRenderTargetClears)
 		{
-			for (const RenderTargetClearDesc& desc : renderTargetClearDescs)
+			const Resource::RenderTargetDesc::TransitionDesc& transitionDesc = clear.desc.transitionDesc;
+
+			if (transitionDesc.texture == nullptr)
 			{
-				const D3D12_CPU_DESCRIPTOR_HANDLE handle = desc.handle;
-
-				const float* const clearValue = desc.clearValue;
-
-				commandList->clearRenderTarget(handle, clearValue, 0, nullptr);
+				continue;
 			}
 
-			renderTargetClearDescs.clear();
+			ShaderBindingInfo& bindingInfo = transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
+
+			const ShaderBindingInfo::Usage currentUsage = bindingInfo.getCurrentUsage();
+
+			const ShaderBindingInfo::Usage targetUsage = bindingInfo.getTargetUsage();
+
+			if (currentUsage == ShaderBindingInfo::Usage::DSV ||
+			    targetUsage == ShaderBindingInfo::Usage::DSV ||
+			    currentUsage == ShaderBindingInfo::Usage::UAV ||
+			    targetUsage == ShaderBindingInfo::Usage::UAV)
+			{
+#ifdef _DEBUG
+				LOGWARNING() << "侦测到渲染目标正被用作深度模板缓冲或无序访问视图，已丢弃该清理请求";
+#endif
+				continue;
+			}
+
+			if (currentUsage == ShaderBindingInfo::Usage::RTV ||
+			    targetUsage == ShaderBindingInfo::Usage::RTV)
+			{
+				renderTargetClearsAfterBarrier.push_back(clear);
+			}
+			else if (currentUsage == ShaderBindingInfo::Usage::NONE &&
+			         targetUsage == ShaderBindingInfo::Usage::NONE)
+			{
+				setResourceState(transitionDesc);
+
+				renderTargetClearsAfterBarrier.push_back(clear);
+			}
+			else
+			{
+				renderTargetClearsNeedTempState.push_back(clear);
+			}
 		}
+
+		pendingRenderTargetClears.clear();
+
+		for (const ClearDepthStencilDesc& clear : pendingDepthClears)
+		{
+			const Resource::DepthStencilDesc::TransitionDesc& transitionDesc = clear.desc.transitionDesc;
+
+			if (transitionDesc.texture == nullptr)
+			{
+				continue;
+			}
+
+			ShaderBindingInfo& bindingInfo = transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
+
+			const ShaderBindingInfo::Usage currentUsage = bindingInfo.getCurrentUsage();
+
+			const ShaderBindingInfo::Usage targetUsage = bindingInfo.getTargetUsage();
+
+			if (currentUsage == ShaderBindingInfo::Usage::RTV ||
+			    targetUsage == ShaderBindingInfo::Usage::RTV ||
+			    currentUsage == ShaderBindingInfo::Usage::UAV ||
+			    targetUsage == ShaderBindingInfo::Usage::UAV)
+			{
+#ifdef _DEBUG
+				LOGWARNING() << "侦测到深度模板缓冲正被用作渲染目标或无序访问视图，已丢弃该清理请求";
+#endif
+				continue;
+			}
+
+			if (currentUsage == ShaderBindingInfo::Usage::DSV ||
+			    targetUsage == ShaderBindingInfo::Usage::DSV)
+			{
+				depthStencilClearsAfterBarrier.push_back(clear);
+			}
+			else if (currentUsage == ShaderBindingInfo::Usage::NONE &&
+			         targetUsage == ShaderBindingInfo::Usage::NONE)
+			{
+				setResourceState(transitionDesc);
+
+				depthStencilClearsAfterBarrier.push_back(clear);
+			}
+			else
+			{
+				depthStencilClearsNeedTempState.push_back(clear);
+			}
+		}
+
+		pendingDepthClears.clear();
+
+		for (const ClearUnorderedAccessDesc& clear : pendingUnorderedAccessClears)
+		{
+			const Resource::UnorderedAccessDesc::TransitionDesc& transitionDesc =
+				clear.desc.transitionDesc;
+
+			ShaderBindingInfo* bindingInfo = nullptr;
+
+			if (transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
+			{
+				D3D12Resource::Buffer* const buffer = transitionDesc.bufferDesc.buffer;
+
+				if (buffer == nullptr)
+				{
+					continue;
+				}
+
+				bindingInfo = &buffer->getBindingInfo();
+			}
+			else if (transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::TEXTURE)
+			{
+				D3D12Resource::Texture* const texture = transitionDesc.textureDesc.texture;
+
+				if (texture == nullptr)
+				{
+					continue;
+				}
+
+				bindingInfo = &texture->getMipBindingInfo(transitionDesc.textureDesc.mipSlice);
+			}
+			else
+			{
+				continue;
+			}
+
+			const ShaderBindingInfo::Usage currentUsage = bindingInfo->getCurrentUsage();
+
+			const ShaderBindingInfo::Usage targetUsage = bindingInfo->getTargetUsage();
+
+			if (currentUsage == ShaderBindingInfo::Usage::RTV ||
+			    targetUsage == ShaderBindingInfo::Usage::RTV ||
+			    currentUsage == ShaderBindingInfo::Usage::DSV ||
+			    targetUsage == ShaderBindingInfo::Usage::DSV)
+			{
+#ifdef _DEBUG
+				LOGWARNING() << "侦测到无序访问视图正被用作渲染目标或深度模板缓冲，已丢弃该清理请求";
+#endif
+				continue;
+			}
+
+			if (currentUsage == ShaderBindingInfo::Usage::NONE &&
+			    targetUsage == ShaderBindingInfo::Usage::NONE)
+			{
+				setResourceState(transitionDesc);
+
+				unorderedAccessClearsAfterBarrier.push_back(clear);
+			}
+			else
+			{
+				unorderedAccessClearsNeedTempState.push_back(clear);
+			}
+		}
+
+		pendingUnorderedAccessClears.clear();
 	}
 
-	void GraphicsCommandExecuter::resetDepthStencilClearDesc()
+	void GraphicsCommandExecuter::executeTempStateClears()
 	{
-		if (depthStencilClearDesc.getFlags())
+		if (renderTargetClearsNeedTempState.empty() && depthStencilClearsNeedTempState.empty() &&
+		    unorderedAccessClearsNeedTempState.empty())
 		{
-			commandList->clearDepthStencil(depthStencilClearDesc.getHandle(),
-			                               depthStencilClearDesc.getFlags(),
-			                               depthStencilClearDesc.getDepth(),
-			                               depthStencilClearDesc.getStencil(),
-			                               0,
-			                               nullptr);
-
-			depthStencilClearDesc.reset();
+			return;
 		}
+
+		for (const ClearRenderTargetDesc& clear : renderTargetClearsNeedTempState)
+		{
+			const Resource::RenderTargetDesc::TransitionDesc& transitionDesc = clear.desc.transitionDesc;
+
+			ShaderBindingInfo& bindingInfo =
+				transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
+
+			if (bindingInfo.markDirty())
+			{
+				pushToDirtyList(
+					TextureBindingInfo{ transitionDesc.texture, transitionDesc.mipSlice, &bindingInfo });
+			}
+
+			setResourceState(transitionDesc);
+		}
+
+		for (const ClearDepthStencilDesc& clear : depthStencilClearsNeedTempState)
+		{
+			const Resource::DepthStencilDesc::TransitionDesc& transitionDesc = clear.desc.transitionDesc;
+
+			ShaderBindingInfo& bindingInfo =
+				transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
+
+			if (bindingInfo.markDirty())
+			{
+				pushToDirtyList(
+					TextureBindingInfo{ transitionDesc.texture, transitionDesc.mipSlice, &bindingInfo });
+			}
+
+			setResourceState(transitionDesc);
+		}
+
+		for (const ClearUnorderedAccessDesc& clear : unorderedAccessClearsNeedTempState)
+		{
+			const Resource::UnorderedAccessDesc::TransitionDesc& transitionDesc =
+				clear.desc.transitionDesc;
+
+			if (transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
+			{
+				D3D12Resource::Buffer* const buffer = transitionDesc.bufferDesc.buffer;
+
+				if (buffer)
+				{
+					ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
+
+					if (bindingInfo.markDirty())
+					{
+						pushToDirtyList(BufferBindingInfo{ buffer, &bindingInfo });
+					}
+				}
+			}
+			else if (transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::TEXTURE)
+			{
+				D3D12Resource::Texture* const texture = transitionDesc.textureDesc.texture;
+
+				if (texture)
+				{
+					const uint32_t mipSlice = transitionDesc.textureDesc.mipSlice;
+
+					ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
+
+					if (bindingInfo.markDirty())
+					{
+						pushToDirtyList(TextureBindingInfo{ texture, mipSlice, &bindingInfo });
+					}
+				}
+			}
+
+			setResourceState(transitionDesc);
+		}
+
+		commandList->flushResourceBarriers();
+
+		for (const ClearRenderTargetDesc& clear : renderTargetClearsNeedTempState)
+		{
+			commandList->clearRenderTarget(clear.desc.rtvHandle, clear.clearValue, 0, nullptr);
+		}
+
+		for (const ClearDepthStencilDesc& clear : depthStencilClearsNeedTempState)
+		{
+			if (clear.flags)
+			{
+				commandList->clearDepthStencil(clear.desc.dsvHandle,
+				                               clear.flags,
+				                               clear.depth,
+				                               clear.stencil,
+				                               0,
+				                               nullptr);
+			}
+		}
+
+		for (const ClearUnorderedAccessDesc& clear : unorderedAccessClearsNeedTempState)
+		{
+			executeUnorderedAccessClear(clear);
+		}
+
+		renderTargetClearsNeedTempState.clear();
+
+		depthStencilClearsNeedTempState.clear();
+
+		unorderedAccessClearsNeedTempState.clear();
+	}
+
+	void GraphicsCommandExecuter::executePendingClears()
+	{
+		for (const ClearRenderTargetDesc& clear : renderTargetClearsAfterBarrier)
+		{
+			commandList->clearRenderTarget(clear.desc.rtvHandle, clear.clearValue, 0, nullptr);
+		}
+
+		renderTargetClearsAfterBarrier.clear();
+
+		for (const ClearDepthStencilDesc& clear : depthStencilClearsAfterBarrier)
+		{
+			if (clear.flags)
+			{
+				commandList->clearDepthStencil(clear.desc.dsvHandle,
+				                               clear.flags,
+				                               clear.depth,
+				                               clear.stencil,
+				                               0,
+				                               nullptr);
+			}
+		}
+
+		depthStencilClearsAfterBarrier.clear();
+
+		for (const ClearUnorderedAccessDesc& clear : unorderedAccessClearsAfterBarrier)
+		{
+			executeUnorderedAccessClear(clear);
+		}
+
+		unorderedAccessClearsAfterBarrier.clear();
 	}
 
 	bool GraphicsCommandExecuter::setGraphicsRootSignature(
@@ -1465,6 +1596,8 @@ namespace Gear::Core
 
 		commandList->flushResourceBarriers();
 
+		executePendingClears();
+
 		flushRootConstantBufferDescs<true>();
 
 		//本批次用户没有重新设置索引缓冲，draw 前必须解绑当前绑定的索引缓冲
@@ -1506,10 +1639,6 @@ namespace Gear::Core
 
 			pendingResetVertexBufferMask = 0u;
 		}
-
-		flushRenderTargetClearDescs();
-
-		resetDepthStencilClearDesc();
 	}
 
 	void GraphicsCommandExecuter::prepareDispatchCallResources()
@@ -1522,6 +1651,8 @@ namespace Gear::Core
 		flushBindingInfos();
 
 		commandList->flushResourceBarriers();
+
+		executePendingClears();
 
 		flushRootConstantBufferDescs<false>();
 	}
@@ -2120,6 +2251,10 @@ namespace Gear::Core
 			checkBindingInfos.clear();
 		}
 
+		filterPendingClears();
+
+		executeTempStateClears();
+
 		if (dirtyBufferBindingInfos.size())
 		{
 			for (const auto& binding : dirtyBufferBindingInfos)
@@ -2211,48 +2346,6 @@ namespace Gear::Core
 		}
 
 		insertUAVBarriers();
-	}
-
-	void GraphicsCommandExecuter::DepthStencilClearDesc::setHandle(
-		const D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle) noexcept
-	{
-		handle = cpuHandle;
-	}
-
-	void GraphicsCommandExecuter::DepthStencilClearDesc::setClearData(const D3D12_CLEAR_FLAGS clearFlags,
-	                                                                  const float clearDepth,
-	                                                                  const uint8_t clearStencil) noexcept
-	{
-		flags = clearFlags;
-
-		depth = clearDepth;
-
-		stencil = clearStencil;
-	}
-
-	void GraphicsCommandExecuter::DepthStencilClearDesc::reset() noexcept
-	{
-		flags = 0;
-	}
-
-	D3D12_CPU_DESCRIPTOR_HANDLE GraphicsCommandExecuter::DepthStencilClearDesc::getHandle() const noexcept
-	{
-		return handle;
-	}
-
-	D3D12_CLEAR_FLAGS GraphicsCommandExecuter::DepthStencilClearDesc::getFlags() const noexcept
-	{
-		return static_cast<D3D12_CLEAR_FLAGS>(flags);
-	}
-
-	float GraphicsCommandExecuter::DepthStencilClearDesc::getDepth() const noexcept
-	{
-		return depth;
-	}
-
-	uint8_t GraphicsCommandExecuter::DepthStencilClearDesc::getStencil() const noexcept
-	{
-		return stencil;
 	}
 
 }

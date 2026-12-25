@@ -144,13 +144,12 @@ public:
 			                                                indices.data());
 		}
 
-		randomGaussTexture = resManager->createRenderTextureView(
-			textureResolution, textureResolution, RandomDataType::GAUSS);
+		randomGaussTexture =
+			resManager->createRenderTextureView(textureResolution, textureResolution, RandomDataType::GAUSS);
 
 		WaveCascade::randomGaussTexture = randomGaussTexture.get();
 
-		enviromentCube =
-			resManager->createTextureCube(L"E:/Assets/Ocean/autumn_field_puresky_4k.exr", 1024);
+		enviromentCube = resManager->createTextureCube(L"E:/Assets/Ocean/autumn_field_puresky_4k.exr", 1024);
 
 		enviromentCube->getTexture()->setName(L"Enviroment Cube");
 
@@ -336,7 +335,7 @@ private:
 
 			context->setPSConstantBuffer(*renderParamBuffer);
 
-			context->clearDepthStencil(CLEARFLAG::DEPTH, 1.0f, 0);
+			context->clearDepthStencil(depthTexture->getDSVMip(0), CLEARFLAG::DEPTH, 1.0f, 0);
 
 			context->drawIndexed(static_cast<uint32_t>(indices.size()), 1, 0, 0, 0);
 		}

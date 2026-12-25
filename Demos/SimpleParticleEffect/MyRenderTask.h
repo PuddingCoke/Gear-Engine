@@ -142,7 +142,7 @@ protected:
 
 		context->clearRenderTarget(originTexture->getRTVMip(0), DirectX::Colors::Black);
 
-		context->clearDepthStencil(CLEARFLAG::DEPTH, 1.0f, 0);
+		context->clearDepthStencil(depthTexture->getDSVMip(0), CLEARFLAG::DEPTH, 1.0f, 0);
 
 		context->draw(numParticles, 1, 0, 0);
 

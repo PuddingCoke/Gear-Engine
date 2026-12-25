@@ -272,10 +272,8 @@ namespace Gear::Core
 
 	void GraphicsContext::clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4])
 	{
-		for (uint32_t i = 0; i < static_cast<uint32_t>(pendingRenderTargetClears.size()); i++)
+		for (ClearRenderTargetDesc& clear : pendingRenderTargetClears)
 		{
-			PendingClearRenderTarget& clear = pendingRenderTargetClears[i];
-
 			if (clear.desc.transitionDesc.texture == desc.transitionDesc.texture &&
 			    clear.desc.transitionDesc.mipSlice == desc.transitionDesc.mipSlice)
 			{
@@ -292,7 +290,7 @@ namespace Gear::Core
 			}
 		}
 
-		PendingClearRenderTarget clear{};
+		ClearRenderTargetDesc clear{};
 
 		clear.desc = desc;
 
@@ -301,59 +299,67 @@ namespace Gear::Core
 			clear.clearValue[i] = clearValue[i];
 		}
 
-		pendingRenderTargetClears.push(clear);
+		pendingRenderTargetClears.push_back(clear);
 	}
 
-	void GraphicsContext::clearRenderTargetInstant(const Resource::RenderTargetDesc& desc,
-	                                               const float clearValue[4])
-	{
-		auto* const command = ClearRenderTargetInstantCommand::acquire();
-
-		command->set(desc, clearValue);
-
-		pushGraphicsCommand(command);
-	}
-
-	void GraphicsContext::clearDepthStencil(const D3D12_CLEAR_FLAGS flags,
+	void GraphicsContext::clearDepthStencil(const Resource::DepthStencilDesc& desc,
+	                                        const D3D12_CLEAR_FLAGS flags,
 	                                        const float depth,
 	                                        const uint8_t stencil)
 	{
-		if (pendingRenderTargetKind != PendingRenderTargetKind::CUSTOM ||
-		    pendingDepthStencil.transitionDesc.texture == nullptr)
+		if (flags == static_cast<D3D12_CLEAR_FLAGS>(0))
 		{
 #ifdef _DEBUG
-			LOGWARNING() << "clearDepthStencil 调用前没有通过 setRenderTargets 设置深度模板缓冲，已丢弃";
+			LOGWARNING() << "侦测到深度模板清除标志为0，已丢弃该清理请求";
 #endif
-
 			return;
 		}
 
-#ifdef _DEBUG
-		if (pendingDepthClear.dirty)
-		{
-			LOGWARNING() << "侦测到同一批次内重复清除了深度模板缓冲，后写清除设置将覆盖先写清除设置";
-		}
-#endif
+		ClearDepthStencilDesc clear{};
 
-		pendingDepthClear.dirty = true;
+		clear.desc = desc;
 
-		pendingDepthClear.flags = flags;
+		clear.flags = flags;
 
-		pendingDepthClear.depth = depth;
+		clear.depth = depth;
 
-		pendingDepthClear.stencil = stencil;
+		clear.stencil = stencil;
+
+		pendingDepthClears.push_back(clear);
 	}
 
-	void GraphicsContext::clearDepthStencilInstant(const Resource::DepthStencilDesc& desc,
-	                                               const D3D12_CLEAR_FLAGS flags,
-	                                               const float depth,
-	                                               const uint8_t stencil)
+	void GraphicsContext::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
+	                                           const float values[4])
 	{
-		auto* const command = ClearDepthStencilInstantCommand::acquire();
+		ClearUnorderedAccessDesc clear{};
 
-		command->set(desc, flags, depth, stencil);
+		clear.desc = desc;
 
-		pushGraphicsCommand(command);
+		clear.isFloat = true;
+
+		for (uint32_t i = 0; i < 4u; i++)
+		{
+			clear.floatValues[i] = values[i];
+		}
+
+		pendingUnorderedAccessClears.push_back(clear);
+	}
+
+	void GraphicsContext::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc,
+	                                           const uint32_t values[4])
+	{
+		ClearUnorderedAccessDesc clear{};
+
+		clear.desc = desc;
+
+		clear.isFloat = false;
+
+		for (uint32_t i = 0; i < 4u; i++)
+		{
+			clear.uintValues[i] = values[i];
+		}
+
+		pendingUnorderedAccessClears.push_back(clear);
 	}
 
 	void GraphicsContext::setIndexBuffer(const Resource::IndexBufferDesc& indexBuffer)
@@ -440,24 +446,6 @@ namespace Gear::Core
 		setViewport(dimension);
 
 		setScissorRect(0, 0, static_cast<int32_t>(dimension.x), static_cast<int32_t>(dimension.y));
-	}
-
-	void GraphicsContext::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const float values[4])
-	{
-		auto* const command = ClearUnorderedAccessFloatCommand::acquire();
-
-		command->set(desc, values);
-
-		pushGraphicsCommand(command);
-	}
-
-	void GraphicsContext::clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const uint32_t values[4])
-	{
-		auto* const command = ClearUnorderedAccessUintCommand::acquire();
-
-		command->set(desc, values);
-
-		pushGraphicsCommand(command);
 	}
 
 	void GraphicsContext::draw(const uint32_t vertexCountPerInstance,
@@ -833,9 +821,14 @@ namespace Gear::Core
 			LOGWARNING() << "侦测到未提交的渲染目标清除设置，已丢弃";
 		}
 
-		if (pendingDepthClear.dirty)
+		if (!pendingDepthClears.empty())
 		{
 			LOGWARNING() << "侦测到未提交的深度模板清除设置，已丢弃";
+		}
+
+		if (!pendingUnorderedAccessClears.empty())
+		{
+			LOGWARNING() << "侦测到未提交的无序访问清除设置，已丢弃";
 		}
 
 		if (!pendingVertexBuffers.empty())
@@ -857,7 +850,9 @@ namespace Gear::Core
 
 		pendingRenderTargetClears.clear();
 
-		pendingDepthClear.dirty = false;
+		pendingDepthClears.clear();
+
+		pendingUnorderedAccessClears.clear();
 
 		pendingVertexBuffers.clear();
 
@@ -866,30 +861,38 @@ namespace Gear::Core
 
 	void GraphicsContext::flushPendingClears()
 	{
-		for (const PendingClearRenderTarget& clear : pendingRenderTargetClears)
+		for (const ClearRenderTargetDesc& clear : pendingRenderTargetClears)
 		{
 			auto* const command = ClearRenderTargetCommand::acquire();
 
-			command->set(clear.desc, clear.clearValue.data());
+			command->set(clear);
 
 			pushGraphicsCommand(command);
 		}
 
 		pendingRenderTargetClears.clear();
 
-		if (pendingDepthClear.dirty)
+		for (const ClearDepthStencilDesc& clear : pendingDepthClears)
 		{
 			auto* const command = ClearDepthStencilCommand::acquire();
 
-			command->set(Resource::DepthStencilDesc{},
-			             pendingDepthClear.flags,
-			             pendingDepthClear.depth,
-			             pendingDepthClear.stencil);
+			command->set(clear);
 
 			pushGraphicsCommand(command);
-
-			pendingDepthClear.dirty = false;
 		}
+
+		pendingDepthClears.clear();
+
+		for (const ClearUnorderedAccessDesc& clear : pendingUnorderedAccessClears)
+		{
+			auto* const command = ClearUnorderedAccessCommand::acquire();
+
+			command->set(clear);
+
+			pushGraphicsCommand(command);
+		}
+
+		pendingUnorderedAccessClears.clear();
 	}
 
 	void GraphicsContext::flushGraphicsPassStates()
@@ -974,6 +977,8 @@ namespace Gear::Core
 
 			pendingComputeState = nullptr;
 		}
+
+		flushPendingClears();
 
 		flushShaderConstants<D3D12Core::ShaderType::COMPUTE>();
 

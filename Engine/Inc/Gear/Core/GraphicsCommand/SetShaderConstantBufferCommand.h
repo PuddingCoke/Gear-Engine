@@ -28,22 +28,6 @@ namespace Gear::Core
 		Resource::ConstantBufferDesc constantBufferDesc;
 	};
 
-	using SetVSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::VERTEX>;
-
-	using SetHSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::HULL>;
-
-	using SetDSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::DOMAIN>;
-
-	using SetGSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::GEOMETRY>;
-
-	using SetPSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::PIXEL>;
-
-	using SetCSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::COMPUTE>;
-
-	using SetASConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::AMPLIFICATION>;
-
-	using SetMSConstantBufferCommand = SetShaderConstantBufferCommand<D3D12Core::ShaderType::MESH>;
-
 }
 
 #endif // _GEAR_CORE_SETSHADERCONSTANTBUFFERCOMMAND_H_

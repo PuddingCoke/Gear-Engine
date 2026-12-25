@@ -47,22 +47,6 @@ namespace Gear::Core
 		uint32_t resetFlags;
 	};
 
-	using SetVSConstantsCommand = SetShaderConstantsCommand<D3D12Core::ShaderType::VERTEX>;
-
-	using SetHSConstantsCommand = SetShaderConstantsCommand<D3D12Core::ShaderType::HULL>;
-
-	using SetDSConstantsCommand = SetShaderConstantsCommand<D3D12Core::ShaderType::DOMAIN>;
-
-	using SetGSConstantsCommand = SetShaderConstantsCommand<D3D12Core::ShaderType::GEOMETRY>;
-
-	using SetPSConstantsCommand = SetShaderConstantsCommand<D3D12Core::ShaderType::PIXEL>;
-
-	using SetCSConstantsCommand = SetShaderConstantsCommand<D3D12Core::ShaderType::COMPUTE>;
-
-	using SetASConstantsCommand = SetShaderConstantsCommand<D3D12Core::ShaderType::AMPLIFICATION>;
-
-	using SetMSConstantsCommand = SetShaderConstantsCommand<D3D12Core::ShaderType::MESH>;
-
 }
 
 #endif

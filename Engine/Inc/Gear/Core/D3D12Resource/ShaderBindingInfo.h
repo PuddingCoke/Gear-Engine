@@ -119,6 +119,8 @@ namespace Gear::Core::D3D12Resource
 
 		Usage getCurrentUsage() const;
 
+		Usage getTargetUsage() const;
+
 		//判断资源当前是否有用途，即是否在管线上被使用
 		bool isInPipeline() const;
 

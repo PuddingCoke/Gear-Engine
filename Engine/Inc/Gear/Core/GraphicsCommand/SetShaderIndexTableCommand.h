@@ -31,22 +31,6 @@ namespace Gear
 			Resource::IndexTableDesc indexTableDesc;
 		};
 
-		using SetVSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::VERTEX>;
-
-		using SetHSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::HULL>;
-
-		using SetDSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::DOMAIN>;
-
-		using SetGSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::GEOMETRY>;
-
-		using SetPSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::PIXEL>;
-
-		using SetCSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::COMPUTE>;
-
-		using SetASIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::AMPLIFICATION>;
-
-		using SetMSIndexTableCommand = SetShaderIndexTableCommand<D3D12Core::ShaderType::MESH>;
-
 	}
 }
 

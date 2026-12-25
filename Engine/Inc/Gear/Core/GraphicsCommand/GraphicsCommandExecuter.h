@@ -9,6 +9,8 @@
 
 #include <Gear/Core/D3D12Core/ComputeState.h>
 
+#include <Gear/Core/GraphicsCommand/ClearCommandDesc.h>
+
 #include <Gear/Resource/PipelineResourceDesc.h>
 
 #include <Gear/Utils/BitmaskArray.h>
@@ -64,20 +66,11 @@ namespace Gear::Core
 		//清理后备缓冲
 		void clearDefRenderTarget(const float clearValue[4]) const;
 
-		//推迟到draw call清理渲染目标视图
-		void clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
+		//推迟到draw call或dispatch call清理渲染目标视图
+		void clearRenderTarget(const ClearRenderTargetDesc& desc);
 
-		//立刻清理渲染目标视图
-		void clearRenderTargetInstant(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
-
-		//清理下一个draw call即将绑定或已经绑定的深度模板视图
-		void clearDepthStencil(const D3D12_CLEAR_FLAGS flags, const float depth, const uint8_t stencil);
-
-		//立刻清理深度模板视图
-		void clearDepthStencilInstant(const Resource::DepthStencilDesc& desc,
-		                              const D3D12_CLEAR_FLAGS flags,
-		                              const float depth,
-		                              const uint8_t stencil);
+		//清理下一个draw call或dispatch call即将绑定或已经绑定的深度模板视图
+		void clearDepthStencil(const ClearDepthStencilDesc& desc);
 
 		//设置顶点缓冲
 		void setVertexBuffers(const uint64_t vertexBufferDescsPtrOffset,
@@ -137,11 +130,8 @@ namespace Gear::Core
 		                 const uint32_t dispatchThreadCountY,
 		                 const uint32_t dispatchThreadCountZ);
 
-		//清理UAV
-		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const float values[4]);
-
-		//清理UAV
-		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const uint32_t values[4]);
+		//推迟到draw call或dispatch call清理无序访问视图
+		void clearUnorderedAccess(const ClearUnorderedAccessDesc& desc);
 
 		void begin();
 
@@ -197,48 +187,6 @@ namespace Gear::Core
 		//记录每个根参数最近一次设置的值，用于避免重复调用图形API
 		using RootParameterCache = Utils::BitmaskArray<D3D12_GPU_VIRTUAL_ADDRESS,
 		                                               D3D12Core::RootSignature::maxDWORD>;
-
-		struct RenderTargetClearDesc
-		{
-			D3D12_CPU_DESCRIPTOR_HANDLE handle;
-
-			float clearValue[4];
-		};
-
-		class DepthStencilClearDesc
-		{
-		public:
-
-			DepthStencilClearDesc() = default;
-
-			~DepthStencilClearDesc() = default;
-
-			void setHandle(const D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle) noexcept;
-
-			void setClearData(const D3D12_CLEAR_FLAGS clearFlags,
-			                  const float clearDepth,
-			                  const uint8_t clearStencil) noexcept;
-
-			void reset() noexcept;
-
-			D3D12_CPU_DESCRIPTOR_HANDLE getHandle() const noexcept;
-
-			D3D12_CLEAR_FLAGS getFlags() const noexcept;
-
-			float getDepth() const noexcept;
-
-			uint8_t getStencil() const noexcept;
-
-		private:
-
-			D3D12_CPU_DESCRIPTOR_HANDLE handle = {};
-
-			uint32_t flags = 0;
-
-			float depth = 0.f;
-
-			uint8_t stencil = 0;
-		};
 
 		void resetPipelineState();
 
@@ -303,9 +251,13 @@ namespace Gear::Core
 		//重置单个资源描述涉及的所有资源的绑定信息
 		void resetResourceBindingInfo(const Resource::ShaderResourceDesc::TransitionDesc& desc);
 
-		void flushRenderTargetClearDescs();
+		void filterPendingClears();
 
-		void resetDepthStencilClearDesc();
+		void executeTempStateClears();
+
+		void executePendingClears();
+
+		void executeUnorderedAccessClear(const ClearUnorderedAccessDesc& clear);
 
 		//返回是否真的切换了根签名
 		bool setGraphicsRootSignature(const D3D12Core::RootSignature* const rootSignature);
@@ -426,10 +378,23 @@ namespace Gear::Core
 
 		RootConstantBufferDescs computeRootConstantBufferDescs{ TOSTRING(computeRootConstantBufferDescs) };
 
-		Utils::StaticVector<RenderTargetClearDesc, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
-			renderTargetClearDescs{ TOSTRING(renderTargetClearDescs) };
+		std::vector<ClearRenderTargetDesc> pendingRenderTargetClears;
 
-		DepthStencilClearDesc depthStencilClearDesc;
+		std::vector<ClearDepthStencilDesc> pendingDepthClears;
+
+		std::vector<ClearUnorderedAccessDesc> pendingUnorderedAccessClears;
+
+		std::vector<ClearRenderTargetDesc> renderTargetClearsAfterBarrier;
+
+		std::vector<ClearDepthStencilDesc> depthStencilClearsAfterBarrier;
+
+		std::vector<ClearUnorderedAccessDesc> unorderedAccessClearsAfterBarrier;
+
+		std::vector<ClearRenderTargetDesc> renderTargetClearsNeedTempState;
+
+		std::vector<ClearDepthStencilDesc> depthStencilClearsNeedTempState;
+
+		std::vector<ClearUnorderedAccessDesc> unorderedAccessClearsNeedTempState;
 
 		uint64_t cachedRenderTargetFormatsPtrOffset;
 

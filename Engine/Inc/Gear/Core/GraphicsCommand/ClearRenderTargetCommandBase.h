@@ -1,64 +1,53 @@
 #ifndef _GEAR_CORE_CLEARRENDERTARGETCOMMANDBASE_H_
 #define _GEAR_CORE_CLEARRENDERTARGETCOMMANDBASE_H_
 
+#include "ClearCommandDesc.h"
+
 #include "GraphicsCommand.h"
 
 namespace Gear::Core
 {
-	template<bool Instant, bool ClearDefRenderTarget>
+	template<bool ClearDefRenderTarget>
 	class ClearRenderTargetCommandBase :
 		public GraphicsCommand,
-		public CommandPool<ClearRenderTargetCommandBase<Instant, ClearDefRenderTarget>>
+		public CommandPool<ClearRenderTargetCommandBase<ClearDefRenderTarget>>
 	{
 	public:
 
 		template<bool D = ClearDefRenderTarget>
 			requires(!D)
-		void set(const Resource::RenderTargetDesc& descParam, const float clearValueParam[4])
+		void set(const ClearRenderTargetDesc& descParam)
 		{
-			desc = descParam;
-
-			memcpy(clearValue, clearValueParam, sizeof(float) * _countof(clearValue));
+			data = descParam;
 		}
 
 		template<bool D = ClearDefRenderTarget>
 			requires(D)
 		void set(const float clearValueParam[4])
 		{
-			memcpy(clearValue, clearValueParam, sizeof(float) * _countof(clearValue));
+			memcpy(data.clearValue, clearValueParam, sizeof(float) * _countof(data.clearValue));
 		}
 
 		void execute(GraphicsCommandExecuter& executer) override
 		{
 			if constexpr (ClearDefRenderTarget)
 			{
-				executer.clearDefRenderTarget(clearValue);
+				executer.clearDefRenderTarget(data.clearValue);
 			}
 			else
 			{
-				if constexpr (Instant)
-				{
-					executer.clearRenderTargetInstant(desc, clearValue);
-				}
-				else
-				{
-					executer.clearRenderTarget(desc, clearValue);
-				}
+				executer.clearRenderTarget(data);
 			}
 		}
 
 	private:
 
-		Resource::RenderTargetDesc desc;
-
-		float clearValue[4];
+		ClearRenderTargetDesc data{};
 	};
 
-	using ClearRenderTargetCommand = ClearRenderTargetCommandBase<false, false>;
+	using ClearRenderTargetCommand = ClearRenderTargetCommandBase<false>;
 
-	using ClearRenderTargetInstantCommand = ClearRenderTargetCommandBase<true, false>;
-
-	using ClearDefRenderTargetCommand = ClearRenderTargetCommandBase<true, true>;
+	using ClearDefRenderTargetCommand = ClearRenderTargetCommandBase<true>;
 
 }
 

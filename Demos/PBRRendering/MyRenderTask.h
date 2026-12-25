@@ -161,7 +161,7 @@ protected:
 
 		context->clearRenderTarget(renderTexture->getRTVMip(0), DirectX::Colors::Black);
 
-		context->clearDepthStencil(CLEARFLAG::DEPTH, 1.0f, 0);
+		context->clearDepthStencil(depthTexture->getDSVMip(0), CLEARFLAG::DEPTH, 1.0f, 0);
 
 		//基本物体
 		scene.draw(context, *prefilterCube, *brdfLUTTexture, *irradianceCube);

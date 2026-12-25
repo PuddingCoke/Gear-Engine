@@ -5,6 +5,8 @@
 
 #include "GraphicsCommand/GraphicsCommandExecuter.h"
 
+#include <Gear/Core/GraphicsCommand/ClearCommandDesc.h>
+
 #include <Gear/Core/GraphicsCommand/GraphicsCommand.h>
 
 #include <Gear/Core/GraphicsCommand/LambdaCommand.h>
@@ -180,22 +182,20 @@ namespace Gear::Core
 		//立即清理后备缓冲
 		void clearDefRenderTargetInstant(const float clearValue[4]);
 
-		//推迟到draw call清理渲染目标视图
-		//注意：desc 必须要在 setRenderTargets 的 renderTargets 中，并且一定要在 setRenderTargets 之后调用这个方法
+		//推迟到draw call或dispatch call清理渲染目标视图
 		void clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
 
-		//立刻清理渲染目标视图
-		void clearRenderTargetInstant(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
+		//推迟到draw call或dispatch call清理深度模板视图
+		void clearDepthStencil(const Resource::DepthStencilDesc& desc,
+		                       const D3D12_CLEAR_FLAGS flags,
+		                       const float depth,
+		                       const uint8_t stencil);
 
-		//清理当前 draw call 绑定的深度模板视图
-		//注意：desc 必须要等价于 setRenderTargets 的 depthStencil，并且一定要在 setRenderTargets 之后调用这个方法
-		void clearDepthStencil(const D3D12_CLEAR_FLAGS flags, const float depth, const uint8_t stencil);
+		//推迟到draw call或dispatch call清理无序访问视图
+		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const float values[4]);
 
-		//立刻清理深度模板视图
-		void clearDepthStencilInstant(const Resource::DepthStencilDesc& desc,
-		                              const D3D12_CLEAR_FLAGS flags,
-		                              const float depth,
-		                              const uint8_t stencil);
+		//推迟到draw call或dispatch call清理无序访问视图
+		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const uint32_t values[4]);
 
 		//设置顶点缓冲
 		template<size_t N>
@@ -229,12 +229,6 @@ namespace Gear::Core
 		void setViewportSimple(const uint32_t width, const uint32_t height);
 
 		void setViewportSimple(const DirectX::XMUINT2 dimension);
-
-		//清理UAV
-		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const float values[4]);
-
-		//清理UAV
-		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const uint32_t values[4]);
 
 		//绘制实例
 		void draw(const uint32_t vertexCountPerInstance,
@@ -277,24 +271,6 @@ namespace Gear::Core
 		D3D12Core::GraphicsCommandList* getCommandList() const;
 
 	private:
-
-		struct PendingClearRenderTarget
-		{
-			Resource::RenderTargetDesc desc{};
-
-			std::array<float, 4> clearValue{};
-		};
-
-		struct PendingDepthClear
-		{
-			bool dirty = false;
-
-			D3D12_CLEAR_FLAGS flags = static_cast<D3D12_CLEAR_FLAGS>(0);
-
-			float depth = 0.f;
-
-			uint8_t stencil = 0;
-		};
 
 		struct PendingRootCBV
 		{
@@ -418,10 +394,11 @@ namespace Gear::Core
 
 		Resource::DepthStencilDesc pendingDepthStencil{};
 
-		Utils::StaticVector<PendingClearRenderTarget, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
-			pendingRenderTargetClears{ TOSTRING(pendingRenderTargetClears) };
+		std::vector<ClearRenderTargetDesc> pendingRenderTargetClears;
 
-		PendingDepthClear pendingDepthClear;
+		std::vector<ClearDepthStencilDesc> pendingDepthClears;
+
+		std::vector<ClearUnorderedAccessDesc> pendingUnorderedAccessClears;
 
 		//三态设置延迟到 draw 提交
 		uint32_t pendingBlendStateId;
@@ -635,70 +612,11 @@ namespace Gear::Core
 	                                                        const uint32_t constantWriteOffset,
 	                                                        const uint32_t resetFlags)
 	{
-		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
-		{
-			auto* const command = SetVSConstantsCommand::acquire();
+		auto* const command = SetShaderConstantsCommand<ShaderType>::acquire();
 
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
+		command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
 
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-		{
-			auto* const command = SetHSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-		{
-			auto* const command = SetDSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-		{
-			auto* const command = SetGSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			auto* const command = SetPSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-		{
-			auto* const command = SetCSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-		{
-			auto* const command = SetASConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-		{
-			auto* const command = SetMSConstantsCommand::acquire();
-
-			command->set(dataPtrOffset, numConstantValues, constantWriteOffset, resetFlags);
-
-			pushGraphicsCommand(command);
-		}
+		pushGraphicsCommand(command);
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -706,70 +624,11 @@ namespace Gear::Core
 	                                                        const uint32_t descCount,
 	                                                        const uint32_t descWriteOffset)
 	{
-		if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
-		{
-			auto* const command = SetVSResourcesCommand::acquire();
+		auto* const command = SetShaderResourcesCommand<ShaderType>::acquire();
 
-			command->set(descPtrOffset, descCount, descWriteOffset);
+		command->set(descPtrOffset, descCount, descWriteOffset);
 
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-		{
-			auto* const command = SetHSResourcesCommand::acquire();
-
-			command->set(descPtrOffset, descCount, descWriteOffset);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-		{
-			auto* const command = SetDSResourcesCommand::acquire();
-
-			command->set(descPtrOffset, descCount, descWriteOffset);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-		{
-			auto* const command = SetGSResourcesCommand::acquire();
-
-			command->set(descPtrOffset, descCount, descWriteOffset);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-		{
-			auto* const command = SetPSResourcesCommand::acquire();
-
-			command->set(descPtrOffset, descCount, descWriteOffset);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-		{
-			auto* const command = SetCSResourcesCommand::acquire();
-
-			command->set(descPtrOffset, descCount, descWriteOffset);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-		{
-			auto* const command = SetASResourcesCommand::acquire();
-
-			command->set(descPtrOffset, descCount, descWriteOffset);
-
-			pushGraphicsCommand(command);
-		}
-		else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-		{
-			auto* const command = SetMSResourcesCommand::acquire();
-
-			command->set(descPtrOffset, descCount, descWriteOffset);
-
-			pushGraphicsCommand(command);
-		}
+		pushGraphicsCommand(command);
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -871,70 +730,11 @@ namespace Gear::Core
 
 		if (pendingRootCBV.kind == PendingRootCBV::Kind::CONSTANT_BUFFER)
 		{
-			if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
-			{
-				auto* const command = SetVSConstantBufferCommand::acquire();
+			auto* const command = SetShaderConstantBufferCommand<ShaderType>::acquire();
 
-				command->set(pendingRootCBV.constantBuffer);
+			command->set(pendingRootCBV.constantBuffer);
 
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-			{
-				auto* const command = SetHSConstantBufferCommand::acquire();
-
-				command->set(pendingRootCBV.constantBuffer);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-			{
-				auto* const command = SetDSConstantBufferCommand::acquire();
-
-				command->set(pendingRootCBV.constantBuffer);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-			{
-				auto* const command = SetGSConstantBufferCommand::acquire();
-
-				command->set(pendingRootCBV.constantBuffer);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-			{
-				auto* const command = SetPSConstantBufferCommand::acquire();
-
-				command->set(pendingRootCBV.constantBuffer);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-			{
-				auto* const command = SetCSConstantBufferCommand::acquire();
-
-				command->set(pendingRootCBV.constantBuffer);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-			{
-				auto* const command = SetASConstantBufferCommand::acquire();
-
-				command->set(pendingRootCBV.constantBuffer);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-			{
-				auto* const command = SetMSConstantBufferCommand::acquire();
-
-				command->set(pendingRootCBV.constantBuffer);
-
-				pushGraphicsCommand(command);
-			}
+			pushGraphicsCommand(command);
 		}
 		else if (pendingRootCBV.kind == PendingRootCBV::Kind::INDEX_TABLE)
 		{
@@ -945,70 +745,11 @@ namespace Gear::Core
 				indexTableUpdateList.push_back(pendingRootCBV.indexTable);
 			}
 
-			if constexpr (ShaderType == D3D12Core::ShaderType::VERTEX)
-			{
-				auto* const command = SetVSIndexTableCommand::acquire();
+			auto* const command = SetShaderIndexTableCommand<ShaderType>::acquire();
 
-				command->set(pendingRootCBV.indexTable);
+			command->set(pendingRootCBV.indexTable);
 
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::HULL)
-			{
-				auto* const command = SetHSIndexTableCommand::acquire();
-
-				command->set(pendingRootCBV.indexTable);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::DOMAIN)
-			{
-				auto* const command = SetDSIndexTableCommand::acquire();
-
-				command->set(pendingRootCBV.indexTable);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::GEOMETRY)
-			{
-				auto* const command = SetGSIndexTableCommand::acquire();
-
-				command->set(pendingRootCBV.indexTable);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::PIXEL)
-			{
-				auto* const command = SetPSIndexTableCommand::acquire();
-
-				command->set(pendingRootCBV.indexTable);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
-			{
-				auto* const command = SetCSIndexTableCommand::acquire();
-
-				command->set(pendingRootCBV.indexTable);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::AMPLIFICATION)
-			{
-				auto* const command = SetASIndexTableCommand::acquire();
-
-				command->set(pendingRootCBV.indexTable);
-
-				pushGraphicsCommand(command);
-			}
-			else if constexpr (ShaderType == D3D12Core::ShaderType::MESH)
-			{
-				auto* const command = SetMSIndexTableCommand::acquire();
-
-				command->set(pendingRootCBV.indexTable);
-
-				pushGraphicsCommand(command);
-			}
+			pushGraphicsCommand(command);
 		}
 
 		pendingRootCBV.kind = PendingRootCBV::Kind::NONE;

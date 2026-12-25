@@ -442,6 +442,11 @@ namespace Gear::Core::D3D12Resource
 		return currentUsage;
 	}
 
+	ShaderBindingInfo::Usage ShaderBindingInfo::getTargetUsage() const
+	{
+		return targetUsage;
+	}
+
 	bool ShaderBindingInfo::isInPipeline() const
 	{
 		return currentUsage != Usage::NONE;

@@ -193,8 +193,8 @@ public:
 						cubeRenderParam.probeLocation = location;
 						cubeRenderParam.probeIndex = probeIndex;
 
-						cubeRenderParamBuffer[probeIndex] = resManager->createImmutableCBuffer(
-							sizeof(CubeRenderParam), &cubeRenderParam);
+						cubeRenderParamBuffer[probeIndex] =
+							resManager->createImmutableCBuffer(sizeof(CubeRenderParam), &cubeRenderParam);
 					}
 				}
 			}
@@ -213,16 +213,14 @@ public:
 
 		irradianceBounceOctahedralMap =
 			irradianceDataExist ?
-				resManager->createRenderTextureView(
-					L"Irradiance_Bounce_Octahedral_Map.dds", true, false) :
+				resManager->createRenderTextureView(L"Irradiance_Bounce_Octahedral_Map.dds", true, false) :
 				ResourceManager::createComputeTexture(6, 6, FMT::RG11B10F, probeCount, 1, false);
 
 		const bool depthDataExist = File::Path(L"Depth_Octahedral_Map.dds").exist();
 
 		depthOctahedralMap =
-			depthDataExist ?
-				resManager->createRenderTextureView(L"Depth_Octahedral_Map.dds", true, false) :
-				ResourceManager::createComputeTexture(16, 16, FMT::RG16F, probeCount, 1, false);
+			depthDataExist ? resManager->createRenderTextureView(L"Depth_Octahedral_Map.dds", true, false) :
+							 ResourceManager::createComputeTexture(16, 16, FMT::RG16F, probeCount, 1, false);
 
 		irradianceOctahedralMap->getTexture()->setName(L"Irradiance Octahedral Map");
 
@@ -308,11 +306,11 @@ protected:
 
 		context->setRenderTargets(shadowTexture->getDSVMip(0));
 
+		context->clearDepthStencil(shadowTexture->getDSVMip(0), CLEARFLAG::DEPTH, 1.0f, 0);
+
 		context->setViewportSimple(shadowTextureResolution, shadowTextureResolution);
 
 		context->setVSConstantBuffer(*irradianceVolumeBuffer);
-
-		context->clearDepthStencil(CLEARFLAG::DEPTH, 1.0f, 0);
 
 		scene->render(context);
 	}
@@ -353,7 +351,7 @@ protected:
 
 		context->clearRenderTarget(distanceCube->getRTVMip(0), distanceCubeClearColor);
 
-		context->clearDepthStencil(CLEARFLAG::DEPTH, 1.0f, 0);
+		context->clearDepthStencil(depthCube->getDSVMip(0), CLEARFLAG::DEPTH, 1.0f, 0);
 
 		scene->renderCube(context);
 
@@ -403,7 +401,7 @@ protected:
 
 		context->clearRenderTarget(radianceCube->getRTVMip(0), radianceCubeClearColor);
 
-		context->clearDepthStencil(CLEARFLAG::DEPTH, 1.0f, 0);
+		context->clearDepthStencil(depthCube->getDSVMip(0), CLEARFLAG::DEPTH, 1.0f, 0);
 
 		scene->renderCube(context);
 
@@ -440,7 +438,7 @@ protected:
 
 		context->clearRenderTarget(gBaseColor->getRTVMip(0), DirectX::Colors::Transparent);
 
-		context->clearDepthStencil(CLEARFLAG::DEPTH, 1.0f, 0);
+		context->clearDepthStencil(depthTexture->getDSVMip(0), CLEARFLAG::DEPTH, 1.0f, 0);
 
 		scene->render(context);
 
