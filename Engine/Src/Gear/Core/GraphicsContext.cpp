@@ -683,15 +683,15 @@ namespace Gear::Core
 	{
 		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
 
-		const bool hasConstants = shaderState.writtenMask != 0u;
+		const bool hasConstants = !shaderState.constants.empty() || !shaderState.descriptors.empty();
 
 		const bool hasRootCBV = shaderState.pendingRootCBV.kind != PendingRootCBV::Kind::NONE;
 
 		if (!hasConstants && !hasRootCBV)
 		{
-			shaderState.writtenMask = 0u;
+			shaderState.constants.clear();
 
-			shaderState.descriptorMask = 0u;
+			shaderState.descriptors.clear();
 
 			return false;
 		}
@@ -714,9 +714,9 @@ namespace Gear::Core
 
 		shaderState.pendingRootCBV.kind = PendingRootCBV::Kind::NONE;
 
-		shaderState.writtenMask = 0u;
+		shaderState.constants.clear();
 
-		shaderState.descriptorMask = 0u;
+		shaderState.descriptors.clear();
 
 		return true;
 	}
@@ -838,7 +838,7 @@ namespace Gear::Core
 			LOGWARNING() << "侦测到未提交的深度模板清除设置，已丢弃";
 		}
 
-		if (pendingVertexBufferMask != 0u)
+		if (!pendingVertexBuffers.empty())
 		{
 			LOGWARNING() << "侦测到未提交的顶点缓冲设置，已丢弃";
 		}
@@ -859,7 +859,7 @@ namespace Gear::Core
 
 		pendingDepthClear.dirty = false;
 
-		pendingVertexBufferMask = 0u;
+		pendingVertexBuffers.clear();
 
 		indexBufferDirty = false;
 	}
@@ -1040,28 +1040,8 @@ namespace Gear::Core
 
 	void GraphicsContext::flushPendingVertexBuffers()
 	{
-		constexpr uint32_t maxSlots =
-			static_cast<uint32_t>(D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT);
-
-		uint32_t remainingSlots = pendingVertexBufferMask;
-
-		while (remainingSlots)
+		pendingVertexBuffers.forEachRun([this](const uint32_t startSlot, const uint32_t count)
 		{
-			const uint32_t startSlot = Utils::Math::bitScanForward(remainingSlots);
-
-			const uint32_t shiftedSlots = remainingSlots >> startSlot;
-
-			const uint32_t firstZero = Utils::Math::bitScanForward(~shiftedSlots);
-
-			const uint32_t count = firstZero == UINT32_MAX ? (maxSlots - startSlot) : firstZero;
-
-			const uint32_t runMask =
-				count == maxSlots ?
-					0xFFFFFFFFu :
-					(((1u << count) - 1u) << startSlot);
-
-			remainingSlots &= ~runMask;
-
 			const uint64_t descOffset =
 				graphicsCommandExecuter->getVertexBufferDescsWriteLocation();
 
@@ -1082,9 +1062,9 @@ namespace Gear::Core
 			command->set(descOffset, viewOffset, count, startSlot);
 
 			pushGraphicsCommand(command);
-		}
+		});
 
-		pendingVertexBufferMask = 0u;
+		pendingVertexBuffers.clear();
 	}
 
 	void GraphicsContext::flushPendingIndexBuffer()

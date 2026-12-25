@@ -21,7 +21,7 @@
 
 #include <Gear/Core/GraphicsCommand/SetVertexBuffersCommand.h>
 
-#include <array>
+#include <Gear/Utils/BitmaskArray.h>
 
 //创建一个作用域，内置默认值为 0 的临时偏移 co
 //每个着色器的常量设置对应一个 SETCONSTS 宏
@@ -314,17 +314,15 @@ namespace Gear::Core
 
 		struct PendingShaderState
 		{
-			std::array<uint32_t, D3D12Core::RootSignature::maxPerShaderConstants> constants{};
+			Utils::BitmaskArray<uint32_t, D3D12Core::RootSignature::maxPerShaderConstants> constants{
+				TOSTRING(constants)
+			};
 
-			std::array<Resource::ShaderResourceDesc::TransitionDesc,
-			           D3D12Core::RootSignature::maxPerShaderConstants>
-				descriptors{};
+			Utils::BitmaskArray<Resource::ShaderResourceDesc::TransitionDesc,
+			                    D3D12Core::RootSignature::maxPerShaderConstants>
+				descriptors{ TOSTRING(descriptors) };
 
 			PendingRootCBV pendingRootCBV;
-
-			uint32_t writtenMask = 0u;
-
-			uint32_t descriptorMask = 0u;
 		};
 
 		//从提供的ShaderResourceDesc提取索引到shaderConstants
@@ -399,10 +397,8 @@ namespace Gear::Core
 		std::array<PendingShaderState, static_cast<size_t>(D3D12Core::ShaderType::TYPECOUNT)>
 			pendingShaderStates;
 
-		std::array<Resource::VertexBufferDesc, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT>
-			pendingVertexBuffers{};
-
-		uint32_t pendingVertexBufferMask = 0u;
+		Utils::BitmaskArray<Resource::VertexBufferDesc, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT>
+			pendingVertexBuffers{ TOSTRING(pendingVertexBuffers) };
 
 		Resource::IndexBufferDesc pendingIndexBuffer{};
 
@@ -444,7 +440,6 @@ namespace Gear::Core
 		D3D12Core::GraphicsState* pendingGraphicsState;
 
 		D3D12Core::ComputeState* pendingComputeState;
-
 	};
 
 	template<size_t N>
@@ -568,14 +563,11 @@ namespace Gear::Core
 
 		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
 
-		const uint32_t resetFlags =
-			static_cast<uint32_t>(((1ull << static_cast<uint32_t>(N)) - 1ull) << offset);
-
 #ifdef _DEBUG
-		if ((shaderState.writtenMask & resetFlags) != 0u)
+		if (shaderState.constants.hasAnyInRange(offset, N))
 		{
 			LOGWARNING() << "侦测到同一批次内重复写入了" << D3D12Core::getShaderTypeName(ShaderType)
-			             << "的常量位置，后写设置将覆盖先写设置";
+						 << "的常量位置，后写设置将覆盖先写设置";
 		}
 #endif
 
@@ -583,14 +575,10 @@ namespace Gear::Core
 		{
 			const uint32_t slot = offset + i;
 
-			shaderState.constants[slot] = descs[i].resourceIndex;
+			shaderState.constants.set(slot, descs[i].resourceIndex);
 
-			shaderState.descriptors[slot] = descs[i].transitionDesc;
+			shaderState.descriptors.set(slot, descs[i].transitionDesc);
 		}
-
-		shaderState.writtenMask |= resetFlags;
-
-		shaderState.descriptorMask |= resetFlags;
 
 		offset += static_cast<uint32_t>(N);
 	}
@@ -624,26 +612,19 @@ namespace Gear::Core
 
 		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
 
-		const uint32_t resetFlags = static_cast<uint32_t>(((1ull << numValues) - 1ull) << offset);
-
 #ifdef _DEBUG
-		if ((shaderState.writtenMask & resetFlags) != 0u)
+		if (shaderState.constants.hasAnyInRange(offset, numValues))
 		{
 			LOGWARNING() << "侦测到同一批次内重复写入了" << D3D12Core::getShaderTypeName(ShaderType)
-			             << "的常量位置，后写设置将覆盖先写设置";
+						 << "的常量位置，后写设置将覆盖先写设置";
 		}
 #endif
 
 		const uint32_t* const values = static_cast<const uint32_t*>(data);
 
-		for (uint32_t i = 0; i < numValues; i++)
-		{
-			shaderState.constants[offset + i] = values[i];
-		}
+		shaderState.constants.setRange(offset, values, numValues);
 
-		shaderState.writtenMask |= resetFlags;
-
-		shaderState.descriptorMask &= ~resetFlags;
+		shaderState.descriptors.eraseRange(offset, numValues);
 
 		offset += numValues;
 	}
@@ -800,72 +781,40 @@ namespace Gear::Core
 
 		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
 
-		uint32_t remainingWritten = shaderState.writtenMask;
-
-		while (remainingWritten)
+		shaderState.constants.forEachRun(
+			[this, &shaderState](const uint32_t startSlot, const uint32_t numConstantValues)
 		{
-			const uint32_t startSlot = Utils::Math::bitScanForward(remainingWritten);
-
-			const uint32_t shiftedWritten = remainingWritten >> startSlot;
-
-			const uint32_t firstZero = Utils::Math::bitScanForward(~shiftedWritten);
-
-			const uint32_t numConstantValues =
-				firstZero == UINT32_MAX ? (maxConstants - startSlot) : firstZero;
-
-			const uint32_t resetFlags =
-				numConstantValues == maxConstants ?
-					0xFFFFFFFFu :
-					(((1u << numConstantValues) - 1u) << startSlot);
-
-			remainingWritten &= ~resetFlags;
+			const uint32_t resetFlags = numConstantValues == maxConstants ?
+			                                0xFFFFFFFFu :
+			                                (((1u << numConstantValues) - 1u) << startSlot);
 
 			const uint64_t dataOffset = graphicsCommandExecuter->getShaderConstantsWriteLocation(ShaderType);
 
 			graphicsCommandExecuter->pushShaderConstants(
-				ShaderType, shaderState.constants.data() + startSlot, numConstantValues);
+				ShaderType, &shaderState.constants[startSlot], numConstantValues);
 
-			pushShaderConstantsCommand<ShaderType>(
-				dataOffset, numConstantValues, startSlot, resetFlags);
-		}
+			pushShaderConstantsCommand<ShaderType>(dataOffset, numConstantValues, startSlot, resetFlags);
+		});
 
 		const uint64_t descBaseOffset =
 			graphicsCommandExecuter->getShaderResourceDescsWriteLocation(ShaderType);
 
-		uint32_t remainingDescs = shaderState.descriptorMask;
-
 		uint32_t descIndex = 0u;
 
-		while (remainingDescs)
+		shaderState.descriptors.forEachRun([this, &shaderState, &descIndex, descBaseOffset](
+											   const uint32_t descStartSlot, const uint32_t descCount)
 		{
-			const uint32_t descStartSlot = Utils::Math::bitScanForward(remainingDescs);
-
-			const uint32_t shiftedDescs = remainingDescs >> descStartSlot;
-
-			const uint32_t descFirstZero = Utils::Math::bitScanForward(~shiftedDescs);
-
-			const uint32_t descCount =
-				descFirstZero == UINT32_MAX ? (maxConstants - descStartSlot) : descFirstZero;
-
-			const uint32_t descRunMask =
-				descCount == maxConstants ?
-					0xFFFFFFFFu :
-					(((1u << descCount) - 1u) << descStartSlot);
-
-			remainingDescs &= ~descRunMask;
-
 			graphicsCommandExecuter->pushShaderResourceDescs(
-				ShaderType, shaderState.descriptors.data() + descStartSlot, descCount);
+				ShaderType, &shaderState.descriptors[descStartSlot], descCount);
 
-			pushShaderResourcesCommand<ShaderType>(
-				descBaseOffset + descIndex, descCount, descStartSlot);
+			pushShaderResourcesCommand<ShaderType>(descBaseOffset + descIndex, descCount, descStartSlot);
 
 			descIndex += descCount;
-		}
+		});
 
-		shaderState.writtenMask = 0u;
+		shaderState.constants.clear();
 
-		shaderState.descriptorMask = 0u;
+		shaderState.descriptors.clear();
 	}
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -879,7 +828,7 @@ namespace Gear::Core
 		{
 #ifdef _DEBUG
 			LOGWARNING() << "侦测到重复设置" << D3D12Core::getShaderTypeName(ShaderType)
-			             << "的根常量缓冲，已丢弃之前的设置";
+						 << "的根常量缓冲，已丢弃之前的设置";
 #endif
 		}
 
@@ -899,7 +848,7 @@ namespace Gear::Core
 		{
 #ifdef _DEBUG
 			LOGWARNING() << "侦测到重复设置" << D3D12Core::getShaderTypeName(ShaderType)
-			             << "的根常量缓冲，已丢弃之前的设置";
+						 << "的根常量缓冲，已丢弃之前的设置";
 #endif
 		}
 
@@ -1103,26 +1052,14 @@ namespace Gear::Core
 			                    << "个顶点缓冲");
 		}
 
-		uint32_t slotMask = 0u;
-
-		for (uint32_t i = 0; i < static_cast<uint32_t>(N); i++)
-		{
-			slotMask |= 1u << (startSlot + i);
-		}
-
 #ifdef _DEBUG
-		if ((pendingVertexBufferMask & slotMask) != 0u)
+		if (pendingVertexBuffers.hasAnyInRange(startSlot, N))
 		{
 			LOGWARNING() << "侦测到同一批次内重复设置了顶点缓冲槽位，后写设置将覆盖先写设置";
 		}
 #endif
 
-		for (uint32_t i = 0; i < static_cast<uint32_t>(N); i++)
-		{
-			pendingVertexBuffers[startSlot + i] = vertexBuffers[i];
-		}
-
-		pendingVertexBufferMask |= slotMask;
+		pendingVertexBuffers.setRange(startSlot, vertexBuffers);
 	}
 }
 

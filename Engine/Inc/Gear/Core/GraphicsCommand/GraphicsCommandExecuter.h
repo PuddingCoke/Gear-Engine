@@ -11,6 +11,8 @@
 
 #include <Gear/Resource/PipelineResourceDesc.h>
 
+#include <Gear/Utils/BitmaskArray.h>
+
 #include <Gear/Utils/StaticVector.h>
 
 #include <Gear/Utils/Math.h>
@@ -193,13 +195,8 @@ namespace Gear::Core
 		};
 
 		//记录每个根参数最近一次设置的值，用于避免重复调用图形API
-		//因为根签名的最大推荐双字为 64 DWORD，所以根参数索引范围是[0, 63]
-		struct RootParameterCache
-		{
-			D3D12_GPU_VIRTUAL_ADDRESS values[64] = {};
-
-			uint64_t validMask = 0ull;
-		};
+		using RootParameterCache = Utils::BitmaskArray<D3D12_GPU_VIRTUAL_ADDRESS,
+		                                               D3D12Core::RootSignature::maxDWORD>;
 
 		struct RenderTargetClearDesc
 		{
@@ -401,9 +398,9 @@ namespace Gear::Core
 
 		const D3D12Core::RootSignature* computeRootSignature;
 
-		RootParameterCache graphicsRootParameterCache;
+		RootParameterCache graphicsRootParameterCache{ TOSTRING(graphicsRootParameterCache) };
 
-		RootParameterCache computeRootParameterCache;
+		RootParameterCache computeRootParameterCache{ TOSTRING(computeRootParameterCache) };
 
 		//根签名没变但切换了管线状态时，上一条 pass 设置过的根常量缓冲不应被新 pass 继承
 		//这里记录这些根参数，如果用户在 draw / dispatch 前确实没重新设置，才真正置 0
@@ -509,35 +506,45 @@ namespace Gear::Core
 
 		//以下成员用于描述当前的着色器资源布局
 
-		//根常量可以被用来提供资源
-		Resource::ShaderResourceDesc::TransitionDesc rootConstantResources[static_cast<uint32_t>(
-			D3D12Core::ShaderType::TYPECOUNT)][D3D12Core::RootSignature::maxPerShaderConstants] = {};
+		using RootConstantResourceArray =
+			Utils::BitmaskArray<Resource::ShaderResourceDesc::TransitionDesc,
+			                    D3D12Core::RootSignature::maxPerShaderConstants,
+			                    1>;
 
-		//记录每个着色器阶段的根常量数组中当前提供资源的槽位
-		uint32_t rootConstantResourceValid[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
+		static constexpr size_t rootConstantUAVSubsetIndex = 0u;
 
-		//记录每个着色器阶段的根常量数组中当前为UAV资源的槽位
-		uint32_t rootConstantUAVValid[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
+		//根常量可以被用来提供资源，子集位图表示UAV资源
+		std::array<RootConstantResourceArray,
+		           static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)>
+			rootConstantResources{
+				RootConstantResourceArray{ TOSTRING(rootConstantResources[VERTEX]) },
+				RootConstantResourceArray{ TOSTRING(rootConstantResources[HULL]) },
+				RootConstantResourceArray{ TOSTRING(rootConstantResources[DOMAIN]) },
+				RootConstantResourceArray{ TOSTRING(rootConstantResources[GEOMETRY]) },
+				RootConstantResourceArray{ TOSTRING(rootConstantResources[PIXEL]) },
+				RootConstantResourceArray{ TOSTRING(rootConstantResources[COMPUTE]) },
+				RootConstantResourceArray{ TOSTRING(rootConstantResources[AMPLIFICATION]) },
+				RootConstantResourceArray{ TOSTRING(rootConstantResources[MESH]) }
+			};
 
 		//根常量缓冲可以被用来提供资源
-		Resource::IndexTableDesc::TransitionDesc
-			rootConstantBufferResources[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)] = {};
+		Utils::BitmaskArray<Resource::IndexTableDesc::TransitionDesc,
+		                    static_cast<size_t>(D3D12Core::ShaderType::TYPECOUNT)>
+			rootConstantBufferResources{ TOSTRING(rootConstantBufferResources) };
 
-		//记录每个着色器阶段的根常量缓冲是否被使用
-		uint8_t rootConstantBufferResourceValid = 0u;
+		Utils::BitmaskArray<Resource::IndexBufferDesc::TransitionDesc, 1>
+			indexBufferResource{ TOSTRING(indexBufferResource) };
 
-		Resource::IndexBufferDesc::TransitionDesc indexBufferResource = {};
-
-		Resource::VertexBufferDesc::TransitionDesc
-			vertexBufferResources[D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT] = {};
-
-		uint32_t vertexBufferResourceValid = 0u;
+		Utils::BitmaskArray<Resource::VertexBufferDesc::TransitionDesc,
+		                    D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT>
+			vertexBufferResources{ TOSTRING(vertexBufferResources) };
 
 		Utils::StaticVector<Resource::RenderTargetDesc::TransitionDesc,
 		                    D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
 			renderTargetResources{ TOSTRING(renderTargetResources) };
 
-		Resource::DepthStencilDesc::TransitionDesc depthStencilResource = {};
+		Utils::BitmaskArray<Resource::DepthStencilDesc::TransitionDesc, 1>
+			depthStencilResource{ TOSTRING(depthStencilResource) };
 	};
 
 	template<D3D12Core::ShaderType ShaderType>
@@ -608,7 +615,7 @@ namespace Gear::Core
 
 		bool needRebind = true;
 
-		if ((rootConstantBufferResourceValid & (1u << shaderIndex)) != 0u)
+		if (rootConstantBufferResources.contains(shaderIndex))
 		{
 			const Resource::ConstantBufferDesc::TransitionDesc& current =
 				rootConstantBufferResources[shaderIndex].cbufferTransitionDesc;
@@ -649,7 +656,7 @@ namespace Gear::Core
 
 		bool needRebind = true;
 
-		if ((rootConstantBufferResourceValid & (1u << shaderIndex)) != 0u)
+		if (rootConstantBufferResources.contains(shaderIndex))
 		{
 			needRebind = rootConstantBufferResources[shaderIndex].cbufferTransitionDesc.resource !=
 			             indexTable.cbufferTransitionDesc.resource;
@@ -697,7 +704,7 @@ namespace Gear::Core
 			pendingResetComputeRootCBVMask &= ~bit;
 		}
 
-		if ((cache.validMask & bit) != 0ull && cache.values[rootParameterIndex] == gpuAddress)
+		if (cache.contains(rootParameterIndex) && cache[rootParameterIndex] == gpuAddress)
 		{
 			return;
 		}
@@ -711,9 +718,7 @@ namespace Gear::Core
 			commandList->setComputeRootConstantBuffer(rootParameterIndex, gpuAddress);
 		}
 
-		cache.values[rootParameterIndex] = gpuAddress;
-
-		cache.validMask |= bit;
+		cache.set(rootParameterIndex, gpuAddress);
 	}
 
 	template<bool IsGraphicsRootSignature>
@@ -721,14 +726,14 @@ namespace Gear::Core
 	{
 		if constexpr (IsGraphicsRootSignature)
 		{
-			graphicsRootParameterCache.validMask = 0ull;
+			graphicsRootParameterCache.clear();
 
 			//重置根参数缓存时，记录的待重置的根常量缓冲也需要重置
 			pendingResetGraphicsRootCBVMask = 0ull;
 		}
 		else
 		{
-			computeRootParameterCache.validMask = 0ull;
+			computeRootParameterCache.clear();
 
 			//重置根参数缓存时，记录的待重置的根常量缓冲也需要重置
 			pendingResetComputeRootCBVMask = 0ull;
@@ -778,7 +783,7 @@ namespace Gear::Core
 				commandList->setGraphicsRootConstantBuffer(rootParameterIndex, 0ull);
 
 				//置 0 后缓存必须同步失效，否则下次设置相同地址时会被误判为重复调用而跳过
-				graphicsRootParameterCache.validMask &= ~(1ull << rootParameterIndex);
+				graphicsRootParameterCache.erase(rootParameterIndex);
 			}
 		}
 		else
@@ -806,7 +811,7 @@ namespace Gear::Core
 				commandList->setComputeRootConstantBuffer(rootParameterIndex, 0ull);
 
 				//置 0 后缓存必须同步失效，否则下次设置相同地址时会被误判为重复调用而跳过
-				computeRootParameterCache.validMask &= ~(1ull << rootParameterIndex);
+				computeRootParameterCache.erase(rootParameterIndex);
 			}
 		}
 	}
