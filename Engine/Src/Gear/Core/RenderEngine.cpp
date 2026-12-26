@@ -16,6 +16,8 @@
 
 #include <Gear/Core/Internal/FMTInternal.h>
 
+#include <Gear/Core/D3D12Core/GraphicsState.h>
+
 #include <Gear/Utils/Random.h>
 
 #include <Gear/Utils/File.h>
@@ -338,6 +340,8 @@ namespace Gear::Core::RenderEngine
 
 		//初始化格式表用于查询
 		FMT::Internal::initialize();
+
+		D3D12Core::GraphicsState::validateUIDBitCapacity();
 
 		//创建准备命令列表
 		prepareGraphicsCommandList = makeUnique<D3D12Core::GraphicsCommandList>();

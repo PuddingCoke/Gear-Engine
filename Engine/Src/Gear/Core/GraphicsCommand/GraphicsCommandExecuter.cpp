@@ -1633,19 +1633,6 @@ namespace Gear::Core
 
 		if (switchGraphicsPipelineState)
 		{
-			//这些检测只能预防第一次，剩余情况只能靠 D3D12 调试层
-#ifdef _DEBUG
-			if (!cachedNumRenderTargets && cachedDepthStencilFormat == FMT::UNKNOWN)
-			{
-				THROWLOG(LOGERROR() << "侦测到必要的" << TOSTRING(setRenderTargets) << "指令未调用");
-			}
-
-			if (cachedPrimitiveTopologyType == D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED)
-			{
-				THROWLOG(LOGERROR() << "侦测到必要的" << TOSTRING(setPrimitiveTopology) << "指令未调用");
-			}
-#endif
-
 			graphicsState->updatePipelineState(renderTargetFormats.data() +
 			                                       cachedRenderTargetFormatsPtrOffset,
 			                                   cachedNumRenderTargets,

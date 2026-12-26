@@ -33,6 +33,8 @@ namespace Gear::Core::D3D12Core
 		                         const uint32_t rasterizerStateId,
 		                         const uint32_t depthStencilStateId);
 
+		static void validateUIDBitCapacity();
+
 	private:
 
 		struct PipelineStateKey

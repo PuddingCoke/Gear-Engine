@@ -22,6 +22,17 @@ namespace Gear::Core::TOPOLOGY
 
 		constexpr D3D12_PRIMITIVE_TOPOLOGY_TYPE PATCH = D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH;
 
+		constexpr uint32_t getTopologyTypeIndex(const D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType)
+		{
+			//这里减一可以省一个比特位，2 比特位可以表示 POINT LINE TRIANGLE PATCH 类型
+			//但是外部要对 TYPE::UNDEFINED 这种意外情况进行检测
+			return static_cast<uint32_t>(topologyType) - 1u;
+		}
+
+		constexpr uint32_t getTopologyTypeBits()
+		{
+			return 2u;
+		}
 	}
 
 	constexpr D3D_PRIMITIVE_TOPOLOGY UNDEFINED = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;

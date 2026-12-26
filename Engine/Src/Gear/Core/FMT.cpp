@@ -34,7 +34,7 @@ namespace Gear::Core::FMT
 
 			//获取RTV索引
 			{
-				FormatIndexType rtvFormatIndex = 0u;
+				FormatIndexType rtvFormatIndex = 1u;
 
 				for (FormatIndexType i = 0; i < formatTableLength; i++)
 				{
@@ -46,11 +46,14 @@ namespace Gear::Core::FMT
 
 					featureSupport.FormatSupport(format, support1, support2);
 
+					//0保留给不能作为RTV的格式（包括UNKNOWN），这类格式作为渲染目标会在创建RTV视图时失败，
+					//不会进入正常渲染路径；可用格式从1开始分配，避免与未使用槽位的0产生UID冲突
 					rtvFormatIndexTable[i] =
 						(support1 & D3D12_FORMAT_SUPPORT1_RENDER_TARGET) ? rtvFormatIndex++ : 0u;
 				}
 
-				const uint32_t index = Utils::Math::bitScanReverse(static_cast<uint32_t>(rtvFormatIndex));
+				const uint32_t index =
+					Utils::Math::bitScanReverse(static_cast<uint32_t>(rtvFormatIndex) - 1u);
 
 				if (index == UINT32_MAX)
 				{
@@ -62,7 +65,7 @@ namespace Gear::Core::FMT
 
 			//获取DSV索引
 			{
-				FormatIndexType dsvFormatIndex = 0u;
+				FormatIndexType dsvFormatIndex = 1u;
 
 				for (FormatIndexType i = 0; i < formatTableLength; i++)
 				{
@@ -74,11 +77,14 @@ namespace Gear::Core::FMT
 
 					featureSupport.FormatSupport(format, support1, support2);
 
+					//0保留给不能作为DSV的格式（包括表示无深度模板的UNKNOWN），这类格式作为深度模板会在创建DSV视图时失败，
+					//不会进入正常渲染路径；可用格式从1开始分配，避免无DSV状态与首个可用格式产生UID冲突
 					dsvFormatIndexTable[i] =
 						(support1 & D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL) ? dsvFormatIndex++ : 0u;
 				}
 
-				const uint32_t index = Utils::Math::bitScanReverse(static_cast<uint32_t>(dsvFormatIndex));
+				const uint32_t index =
+					Utils::Math::bitScanReverse(static_cast<uint32_t>(dsvFormatIndex) - 1u);
 
 				if (index == UINT32_MAX)
 				{

@@ -28,8 +28,8 @@ namespace Gear::Core::D3D12Core
 
 		hash ^= static_cast<uint64_t>(key.blendStateId) + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
 
-		hash ^= static_cast<uint64_t>(key.rasterizerStateId) + 0x9e3779b97f4a7c15ull + (hash << 6) +
-		        (hash >> 2);
+		hash ^=
+			static_cast<uint64_t>(key.rasterizerStateId) + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
 
 		hash ^= static_cast<uint64_t>(key.depthStencilStateId) + 0x9e3779b97f4a7c15ull + (hash << 6) +
 		        (hash >> 2);
@@ -43,6 +43,22 @@ namespace Gear::Core::D3D12Core
 		return static_cast<std::size_t>(hash ^ (hash >> 31));
 	}
 
+	void GraphicsState::validateUIDBitCapacity()
+	{
+		constexpr uint64_t bitsInTotal = sizeof(uint64_t) * 8u;
+
+		const uint64_t maxBitsRequired =
+			static_cast<uint64_t>(D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT) * FMT::getRTVFormatBits() +
+			FMT::getDSVFormatBits() + TOPOLOGY::TYPE::getTopologyTypeBits();
+
+		if (maxBitsRequired > bitsInTotal)
+		{
+			THROWLOG(LOGERROR() << "侦测到按最大" << D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT
+			                    << "个RTV计算图形管线状态UID最多需要" << maxBitsRequired
+			                    << "位，超出uint64_t的承受范围" << bitsInTotal << "位");
+		}
+	}
+
 	void GraphicsState::updatePipelineState(const DXGI_FORMAT* const rtvFormats,
 	                                        const uint32_t numRenderTargets,
 	                                        const DXGI_FORMAT dsvFormat,
@@ -51,6 +67,16 @@ namespace Gear::Core::D3D12Core
 	                                        const uint32_t rasterizerStateId,
 	                                        const uint32_t depthStencilStateId)
 	{
+		if (!numRenderTargets && dsvFormat == FMT::UNKNOWN)
+		{
+			THROWLOG(LOGERROR() << "侦测到必要的" << TOSTRING(setRenderTargets) << "指令未调用");
+		}
+
+		if (topologyType == TOPOLOGY::TYPE::UNDEFINED)
+		{
+			THROWLOG(LOGERROR() << "侦测到必要的" << TOSTRING(setPrimitiveTopology) << "指令未调用");
+		}
+
 		if (numRenderTargets)
 		{
 			memcpy(graphicsDesc.RTVFormats, rtvFormats, numRenderTargets * sizeof(DXGI_FORMAT));
@@ -62,7 +88,7 @@ namespace Gear::Core::D3D12Core
 
 		graphicsDesc.PrimitiveTopologyType = topologyType;
 
-		const PipelineStateKey key{getUID(), blendStateId, rasterizerStateId, depthStencilStateId};
+		const PipelineStateKey key{ getUID(), blendStateId, rasterizerStateId, depthStencilStateId };
 
 		if (!currentKeyValid || !(currentKey == key))
 		{
@@ -83,7 +109,8 @@ namespace Gear::Core::D3D12Core
 
 				if (rasterizerStateId != INVALID_STATE_ID)
 				{
-					pipelineStateDesc.RasterizerState = getRenderStatePools().getRasterizerState(rasterizerStateId);
+					pipelineStateDesc.RasterizerState =
+						getRenderStatePools().getRasterizerState(rasterizerStateId);
 				}
 
 				if (depthStencilStateId != INVALID_STATE_ID)
@@ -108,19 +135,6 @@ namespace Gear::Core::D3D12Core
 		}
 	}
 
-	constexpr uint32_t bitsInTotal = sizeof(uint64_t) * 8u;
-
-	constexpr uint32_t primitiveTopologyTypeBits = 2u;
-
-	//000000
-	//543210
-	//大于越界
-#define OFFSETCHECKOUTOFBOUNDS() \
-	if (offsetBits > bitsInTotal) \
-	{ \
-		THROWLOG(LOGERROR() << "侦测到" << TOSTRING(offsetBits) << "越界"); \
-	}
-
 	//前几天在研究unordered_map，看了boost那个魔法方法后感觉闹袋有点疼
 	//不过我仔细想了想，其实hash和高中学的双射有点联系
 	//于是突发奇想想到了这个方法，目前性能还行但是功能还不太完善，等后续有时间了再想想该怎么优化
@@ -138,10 +152,6 @@ namespace Gear::Core::D3D12Core
 			uid |= (formatIndex << offsetBits);
 
 			offsetBits += FMT::getRTVFormatBits();
-
-#ifdef _DEBUG
-			OFFSETCHECKOUTOFBOUNDS();
-#endif // _DEBUG
 		}
 
 		//填充0
@@ -153,24 +163,11 @@ namespace Gear::Core::D3D12Core
 
 		offsetBits += FMT::getDSVFormatBits();
 
-#ifdef _DEBUG
-		OFFSETCHECKOUTOFBOUNDS();
-#endif // _DEBUG
+		uid |= (static_cast<uint64_t>(
+			        TOPOLOGY::TYPE::getTopologyTypeIndex(graphicsDesc.PrimitiveTopologyType))
+		        << offsetBits);
 
-		if (static_cast<uint64_t>(graphicsDesc.PrimitiveTopologyType) == 0ull)
-		{
-			THROWLOG(LOGERROR() << "图元拓扑类型不得为" << TOSTRING(TOPOLOGY::TYPE::UNDEFINED));
-		}
-
-		//这里减一可以省一个比特位
-		//2比特位可以表示POINT LINE TRIANGLE PATCH类型
-		uid |= ((static_cast<uint64_t>(graphicsDesc.PrimitiveTopologyType) - 1ull) << offsetBits);
-
-		offsetBits += primitiveTopologyTypeBits;
-
-#ifdef _DEBUG
-		OFFSETCHECKOUTOFBOUNDS();
-#endif // _DEBUG
+		offsetBits += TOPOLOGY::TYPE::getTopologyTypeBits();
 
 		return uid;
 	}
