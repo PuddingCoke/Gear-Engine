@@ -129,7 +129,7 @@ protected:
 	{
 		// 仅清屏，所有 UI 由 ImGui 负责
 		static constexpr float clearColor[4] = { 0.12f, 0.12f, 0.14f, 1.0f };
-		context->clearDefRenderTargetInstant(clearColor);
+		context->clearDefRenderTarget(clearColor);
 	}
 
 	void imGuiCall() override

@@ -43,6 +43,8 @@ namespace Gear::Core::D3D12Core
 
 		uint32_t getLocalConstantBufferParameterIndex(const ShaderType shaderType) const;
 
+		bool hasShaderRootParameters(const ShaderType shaderType) const;
+
 		uint32_t getNumShaderConstants(const ShaderType shaderType) const;
 
 		void setName(const wchar_t* const name);

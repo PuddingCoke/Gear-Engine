@@ -256,6 +256,11 @@ namespace Gear::Core::D3D12Core
 		return getLocalParameterIndices(shaderType).perInvokeCBufferParameterIndex;
 	}
 
+	bool RootSignature::hasShaderRootParameters(const ShaderType shaderType) const
+	{
+		return numShaderConstants[static_cast<uint32_t>(shaderType)] != 0u;
+	}
+
 	uint32_t RootSignature::getNumShaderConstants(const ShaderType shaderType) const
 	{
 		return numShaderConstants[static_cast<uint32_t>(shaderType)];
@@ -271,7 +276,7 @@ namespace Gear::Core::D3D12Core
 	{
 		const uint32_t index = static_cast<uint32_t>(shaderType);
 
-		if (localParameterIndices[index].perInvokeConstantsParameterIndex == 0)
+		if (!hasShaderRootParameters(shaderType))
 		{
 			std::string errorString = "";
 

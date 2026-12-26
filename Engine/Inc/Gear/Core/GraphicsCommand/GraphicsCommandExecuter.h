@@ -85,10 +85,10 @@ namespace Gear::Core
 		void setPrimitiveTopology(const D3D12_PRIMITIVE_TOPOLOGY topology);
 
 		//设置视口
-		void setViewport(const float width, const float height);
+		void setViewports(const uint64_t viewportsPtrOffset, const uint32_t numViewports);
 
 		//设置剪刀矩形
-		void setScissorRect(const int32_t left, const int32_t top, const int32_t right, const int32_t bottom);
+		void setScissorRects(const uint64_t scissorRectsPtrOffset, const uint32_t numScissorRects);
 
 		//以下的方法用于设置每个着色器独享的根常量
 
@@ -149,6 +149,10 @@ namespace Gear::Core
 
 		uint64_t getVertexBufferViewsWriteLocation() const;
 
+		uint64_t getViewportsWriteLocation() const;
+
+		uint64_t getScissorRectsWriteLocation() const;
+
 		uint64_t getShaderConstantsWriteLocation(const D3D12Core::ShaderType shaderType) const;
 
 		uint64_t getShaderResourceDescsWriteLocation(const D3D12Core::ShaderType shaderType) const;
@@ -162,6 +166,10 @@ namespace Gear::Core
 		void pushRenderTargetFormat(const DXGI_FORMAT format);
 
 		void pushVertexBufferView(const D3D12_VERTEX_BUFFER_VIEW& view);
+
+		void pushViewports(const D3D12_VIEWPORT* const srcBegin, const uint32_t count);
+
+		void pushScissorRects(const D3D12_RECT* const srcBegin, const uint32_t count);
 
 		void pushShaderConstants(const D3D12Core::ShaderType shaderType,
 		                         const uint32_t* const srcBegin,
@@ -265,8 +273,10 @@ namespace Gear::Core
 		//返回是否真的切换了根签名
 		bool setComputeRootSignature(const D3D12Core::RootSignature* const rootSignature);
 
+		//返回值有可能为 nullptr
 		const D3D12Core::RootSignature* getGraphicsRootSignature() const;
 
+		//返回值有可能为 nullptr
 		const D3D12Core::RootSignature* getComputeRootSignature() const;
 
 		void setResourceState(const Resource::RenderTargetDesc::TransitionDesc& desc);
@@ -283,9 +293,18 @@ namespace Gear::Core
 
 		void resetPrimitiveTopology();
 
+		void resetViewports();
+
+		void resetScissorRects();
+
 		void resetComputeRootSignature();
 
-		void constantsWriteCheck(const D3D12Core::ShaderType shaderType,
+		//检查当前正在使用的管线状态是否允许为该着色器设置根参数
+		template<bool IsConstantBuffer>
+		bool checkShaderRootParameterState(const D3D12Core::ShaderType shaderType) const;
+
+		//返回是否可以提交本次根常量写入，根参数缺失或写入越界时返回 false
+		bool constantsWriteCheck(const D3D12Core::ShaderType shaderType,
 		                         const uint32_t numWrite,
 		                         const uint32_t offset) const;
 
@@ -334,9 +353,14 @@ namespace Gear::Core
 
 		void flushBindingInfos();
 
-		D3D12_VIEWPORT vp;
+		//记录最近一次提交的视口和剪刀矩形，用于避免重复调用图形API
+		std::vector<D3D12_VIEWPORT> activeViewports;
 
-		D3D12_RECT rt;
+		std::vector<D3D12_RECT> activeScissorRects;
+
+		bool activeViewportsValid = false;
+
+		bool activeScissorRectsValid = false;
 
 		D3D12Core::GraphicsCommandListPtr commandList;
 
@@ -425,6 +449,12 @@ namespace Gear::Core
 		//按 SetVertexBuffers 调用顺序缓存一帧需要设置的顶点缓冲视图
 		std::vector<D3D12_VERTEX_BUFFER_VIEW> vertexBufferViews;
 
+		//按 SetViewports 调用顺序缓存一帧需要设置的视口
+		std::vector<D3D12_VIEWPORT> viewports;
+
+		//按 SetScissorRects 调用顺序缓存一帧需要设置的剪刀矩形
+		std::vector<D3D12_RECT> scissorRects;
+
 		//缓存一帧需要的所有着色器常量
 		std::vector<uint32_t> shaderConstants[static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)];
 
@@ -512,13 +542,85 @@ namespace Gear::Core
 			depthStencilResource{ TOSTRING(depthStencilResource) };
 	};
 
+	template<bool IsConstantBuffer>
+	bool GraphicsCommandExecuter::checkShaderRootParameterState(
+		const D3D12Core::ShaderType shaderType) const
+	{
+		const bool isComputeStage = shaderType == D3D12Core::ShaderType::COMPUTE;
+
+		const bool validPipelineState = isComputeStage ? computeState != nullptr : graphicsState != nullptr;
+
+		const D3D12Core::RootSignature* const rootSignature =
+			isComputeStage ? computeRootSignature : graphicsRootSignature;
+
+		if (!validPipelineState)
+		{
+#ifdef _DEBUG
+			const char* const shaderName = D3D12Core::getShaderTypeName(shaderType);
+			const char* const parameterName = IsConstantBuffer ? "根常量缓冲" : "根常量";
+
+			if (isComputeStage)
+			{
+				if (graphicsState != nullptr)
+				{
+					LOGWARNING() << "侦测到当前使用的是图形管线状态，计算根签名未绑定，不能设置"
+								 << shaderName << "的" << parameterName << "，已跳过本次设置";
+				}
+				else
+				{
+					LOGWARNING() << "侦测到计算根签名未绑定，不能设置"
+								 << shaderName << "的" << parameterName << "，已跳过本次设置";
+				}
+			}
+			else
+			{
+				if (computeState != nullptr)
+				{
+					LOGWARNING() << "侦测到当前使用的是计算管线状态，图形根签名未绑定，不能设置"
+								 << shaderName << "的" << parameterName << "，已跳过本次设置";
+				}
+				else
+				{
+					LOGWARNING() << "侦测到图形根签名未绑定，不能设置"
+								 << shaderName << "的" << parameterName << "，已跳过本次设置";
+				}
+			}
+#endif
+			return false;
+		}
+
+		if (rootSignature == nullptr)
+		{
+#ifdef _DEBUG
+			if (isComputeStage)
+			{
+				LOGWARNING() << "侦测到计算根签名未绑定，不能设置"
+							 << D3D12Core::getShaderTypeName(shaderType) << "的"
+							 << (IsConstantBuffer ? "根常量缓冲" : "根常量") << "，已跳过本次设置";
+			}
+			else
+			{
+				LOGWARNING() << "侦测到图形根签名未绑定，不能设置"
+							 << D3D12Core::getShaderTypeName(shaderType) << "的"
+							 << (IsConstantBuffer ? "根常量缓冲" : "根常量") << "，已跳过本次设置";
+			}
+#endif
+			return false;
+		}
+
+		return true;
+	}
+
 	template<D3D12Core::ShaderType ShaderType>
 	void GraphicsCommandExecuter::setShaderConstants(const uint64_t dataPtrOffset,
 	                                                 const uint32_t numConstantValues,
 	                                                 const uint32_t constantWriteOffset,
 	                                                 const uint32_t resetFlags)
 	{
-		constantsWriteCheck(ShaderType, numConstantValues, constantWriteOffset);
+		if (!constantsWriteCheck(ShaderType, numConstantValues, constantWriteOffset))
+		{
+			return;
+		}
 
 		const uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
@@ -559,6 +661,11 @@ namespace Gear::Core
 	                                                 const uint32_t descCount,
 	                                                 const uint32_t descWriteOffset)
 	{
+		if (!constantsWriteCheck(ShaderType, descCount, descWriteOffset))
+		{
+			return;
+		}
+
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
 
 		for (uint32_t i = 0; i < descCount; i++)
@@ -574,6 +681,24 @@ namespace Gear::Core
 		const Resource::ConstantBufferDesc::TransitionDesc& constantBuffer,
 		const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress)
 	{
+		if (!checkShaderRootParameterState<true>(ShaderType))
+		{
+			return;
+		}
+
+		const D3D12Core::RootSignature* const rootSignature =
+			ShaderType == D3D12Core::ShaderType::COMPUTE ? getComputeRootSignature() :
+			                                               getGraphicsRootSignature();
+
+		if (!rootSignature->hasShaderRootParameters(ShaderType))
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到当前根签名没有为" << D3D12Core::getShaderTypeName(ShaderType)
+						 << "分配根常量缓冲参数，已跳过本次根常量缓冲设置";
+#endif
+			return;
+		}
+
 		//同一着色器阶段的根常量缓冲槽位可能已经被别的缓冲占用，先解绑
 		//但如果这次要绑的仍是同一个缓冲，就跳过解绑与重新登记，避免每帧抖动
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
@@ -596,9 +721,7 @@ namespace Gear::Core
 		}
 
 		const uint32_t rootParameterIndex =
-			ShaderType == D3D12Core::ShaderType::COMPUTE ?
-				getComputeRootSignature()->getLocalConstantBufferParameterIndex(ShaderType) :
-				getGraphicsRootSignature()->getLocalConstantBufferParameterIndex(ShaderType);
+			rootSignature->getLocalConstantBufferParameterIndex(ShaderType);
 
 		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
@@ -615,6 +738,24 @@ namespace Gear::Core
 		const Resource::IndexTableDesc::TransitionDesc& indexTable,
 		const D3D12_GPU_VIRTUAL_ADDRESS gpuAddress)
 	{
+		if (!checkShaderRootParameterState<true>(ShaderType))
+		{
+			return;
+		}
+
+		const D3D12Core::RootSignature* const rootSignature =
+			ShaderType == D3D12Core::ShaderType::COMPUTE ? getComputeRootSignature() :
+			                                               getGraphicsRootSignature();
+
+		if (!rootSignature->hasShaderRootParameters(ShaderType))
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到当前根签名没有为" << D3D12Core::getShaderTypeName(ShaderType)
+						 << "分配根常量缓冲参数，已跳过本次根常量缓冲设置";
+#endif
+			return;
+		}
+
 		//同一着色器阶段的根常量缓冲槽位可能已经被别的缓冲占用，先解绑
 		//但如果这次要绑的仍是同一张索引表，就跳过解绑与重新登记，避免每帧抖动
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
@@ -635,9 +776,7 @@ namespace Gear::Core
 		}
 
 		const uint32_t rootParameterIndex =
-			ShaderType == D3D12Core::ShaderType::COMPUTE ?
-				getComputeRootSignature()->getLocalConstantBufferParameterIndex(ShaderType) :
-				getGraphicsRootSignature()->getLocalConstantBufferParameterIndex(ShaderType);
+			rootSignature->getLocalConstantBufferParameterIndex(ShaderType);
 
 		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
@@ -724,12 +863,6 @@ namespace Gear::Core
 	{
 		if constexpr (IsGraphicsRootSignature)
 		{
-			//同一帧内混用图形与计算的根常量缓冲没有任何使用场景
-			if (computeRootConstantBufferDescs.size())
-			{
-				THROWLOG(LOGERROR() << "侦测到计算根签名的根常量缓冲设置表非空！");
-			}
-
 			for (const RootConstantBufferDesc& desc : graphicsRootConstantBufferDescs)
 			{
 				setRootConstantBuffer<true>(desc.rootParameterIndex, desc.gpuAddress);
@@ -753,11 +886,6 @@ namespace Gear::Core
 		}
 		else
 		{
-			if (graphicsRootConstantBufferDescs.size())
-			{
-				THROWLOG(LOGERROR() << "侦测到图形根签名的根常量缓冲设置表非空！");
-			}
-
 			for (const RootConstantBufferDesc& desc : computeRootConstantBufferDescs)
 			{
 				setRootConstantBuffer<false>(desc.rootParameterIndex, desc.gpuAddress);

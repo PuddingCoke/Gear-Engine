@@ -185,7 +185,7 @@ namespace Gear::Core
 		void setDefRenderTarget();
 
 		//立即清理后备缓冲
-		void clearDefRenderTargetInstant(const float clearValue[4]);
+		void clearDefRenderTarget(const float clearValue[4]);
 
 		//推迟到draw call或dispatch call清理渲染目标视图
 		void clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
@@ -213,6 +213,19 @@ namespace Gear::Core
 		void setPrimitiveTopology(const D3D12_PRIMITIVE_TOPOLOGY topology);
 
 		//设置视口
+		void setViewports(const D3D12_VIEWPORT* const viewports, const uint32_t numViewports);
+
+		//设置视口
+		template<size_t N>
+		void setViewports(const D3D12_VIEWPORT (&viewports)[N])
+		{
+			setViewports(viewports, static_cast<uint32_t>(N));
+		}
+
+		//设置视口
+		void setViewport(const D3D12_VIEWPORT& viewport);
+
+		//设置视口
 		void setViewport(const float width, const float height);
 
 		//设置视口
@@ -220,6 +233,19 @@ namespace Gear::Core
 
 		//设置视口
 		void setViewport(const DirectX::XMUINT2 dimension);
+
+		//设置剪刀矩形
+		void setScissorRects(const D3D12_RECT* const scissorRects, const uint32_t numScissorRects);
+
+		//设置剪刀矩形
+		template<size_t N>
+		void setScissorRects(const D3D12_RECT (&scissorRects)[N])
+		{
+			setScissorRects(scissorRects, static_cast<uint32_t>(N));
+		}
+
+		//设置剪刀矩形
+		void setScissorRect(const D3D12_RECT& scissorRect);
 
 		//设置剪刀矩形
 		void setScissorRect(const int32_t left, const int32_t top, const int32_t right, const int32_t bottom);
@@ -393,6 +419,12 @@ namespace Gear::Core
 
 		void flushPendingIndexBuffer();
 
+		void flushPendingPrimitiveTopology();
+
+		void flushPendingViewports();
+
+		void flushPendingScissorRects();
+
 		void flushPendingRenderTargets();
 
 		void flushGraphicsPassStates();
@@ -417,6 +449,20 @@ namespace Gear::Core
 		Resource::IndexBufferDesc pendingIndexBuffer{};
 
 		bool indexBufferDirty = false;
+
+		D3D12_PRIMITIVE_TOPOLOGY pendingPrimitiveTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+
+		bool primitiveTopologyDirty = false;
+
+		Utils::StaticVector<D3D12_VIEWPORT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE>
+			pendingViewports{ TOSTRING(pendingViewports) };
+
+		bool viewportsDirty = false;
+
+		Utils::StaticVector<D3D12_RECT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE>
+			pendingScissorRects{ TOSTRING(pendingScissorRects) };
+
+		bool scissorRectsDirty = false;
 
 		enum class PendingRenderTargetKind : uint8_t
 		{
@@ -553,21 +599,26 @@ namespace Gear::Core
 	inline void GraphicsContext::setShaderConstants(const Resource::ShaderResourceDesc (&descs)[N],
 	                                                uint32_t& offset)
 	{
-#ifdef _DEBUG
-		if (N == 0)
+		if constexpr (N == 0)
 		{
-			THROWLOG(LOGERROR() << "不可写入" << 0 << "个常量");
-		}
+#ifdef _DEBUG
+			LOGWARNING() << "不可写入" << 0 << "个常量，已跳过本次常量设置";
 #endif
+			return;
+		}
 
 		constexpr uint32_t maxConstants = D3D12Core::RootSignature::maxPerShaderConstants;
 
 		if (offset > maxConstants || static_cast<uint32_t>(N) > maxConstants - offset)
 		{
+#ifdef _DEBUG
 			const uint64_t end = static_cast<uint64_t>(offset) + N - 1u;
 
-			THROWLOG(LOGERROR() << "侦测到写入区间[" << offset << ", " << end << "]超出单个着色器的根常量上限"
-			                    << (maxConstants - 1u));
+			LOGWARNING() << "侦测到写入区间[" << offset << ", " << end
+						 << "]写入溢出临时缓冲区，上限" << (maxConstants - 1u)
+						 << "，已跳过本次常量设置";
+#endif
+			return;
 		}
 
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
@@ -601,22 +652,32 @@ namespace Gear::Core
 	{
 		if (numValues == 0)
 		{
-			THROWLOG(LOGERROR() << "不可写入" << 0 << "个常量");
+#ifdef _DEBUG
+			LOGWARNING() << "不可写入" << 0 << "个常量，已跳过本次常量设置";
+#endif
+			return;
 		}
 
 		if (data == nullptr)
 		{
-			THROWLOG(LOGERROR() << "传入的数据指针不能为 nullptr");
+#ifdef _DEBUG
+			LOGWARNING() << "传入的根常量数据指针不能为 nullptr，已跳过本次常量设置";
+#endif
+			return;
 		}
 
 		constexpr uint32_t maxConstants = D3D12Core::RootSignature::maxPerShaderConstants;
 
 		if (offset > maxConstants || numValues > maxConstants - offset)
 		{
+#ifdef _DEBUG
 			const uint64_t end = static_cast<uint64_t>(offset) + numValues - 1u;
 
-			THROWLOG(LOGERROR() << "侦测到写入区间[" << offset << ", " << end << "]超出单个着色器的根常量上限"
-			                    << (maxConstants - 1u));
+			LOGWARNING() << "侦测到写入区间[" << offset << ", " << end
+						 << "]写入溢出临时缓冲区，上限" << (maxConstants - 1u)
+						 << "，已跳过本次常量设置";
+#endif
+			return;
 		}
 
 		constexpr uint32_t shaderIndex = static_cast<uint32_t>(ShaderType);
@@ -795,7 +856,11 @@ namespace Gear::Core
 	{
 		if (N > D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT)
 		{
-			THROWLOG(LOGERROR() << "无法绑定超过" << D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT << "个渲染目标");
+#ifdef _DEBUG
+			LOGWARNING() << "无法绑定超过" << D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT
+						 << "个渲染目标，已跳过本次渲染目标设置";
+#endif
+			return;
 		}
 
 #ifdef _DEBUG
@@ -823,8 +888,11 @@ namespace Gear::Core
 	{
 		if (startSlot + N > D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT)
 		{
-			THROWLOG(LOGERROR() << "无法绑定超过" << D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT
-			                    << "个顶点缓冲");
+#ifdef _DEBUG
+			LOGWARNING() << "无法绑定超过" << D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT
+						 << "个顶点缓冲，已跳过本次顶点缓冲设置";
+#endif
+			return;
 		}
 
 #ifdef _DEBUG

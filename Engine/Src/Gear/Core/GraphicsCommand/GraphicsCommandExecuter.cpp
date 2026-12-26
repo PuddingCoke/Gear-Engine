@@ -87,9 +87,20 @@ namespace Gear::Core
 		return table;
 	}();
 
+	static constexpr bool isSameViewport(const D3D12_VIEWPORT& lhs, const D3D12_VIEWPORT& rhs)
+	{
+		return lhs.TopLeftX == rhs.TopLeftX && lhs.TopLeftY == rhs.TopLeftY &&
+		       lhs.Width == rhs.Width && lhs.Height == rhs.Height &&
+		       lhs.MinDepth == rhs.MinDepth && lhs.MaxDepth == rhs.MaxDepth;
+	}
+
+	static constexpr bool isSameScissorRect(const D3D12_RECT& lhs, const D3D12_RECT& rhs)
+	{
+		return lhs.left == rhs.left && lhs.top == rhs.top && lhs.right == rhs.right &&
+		       lhs.bottom == rhs.bottom;
+	}
+
 	GraphicsCommandExecuter::GraphicsCommandExecuter() :
-		vp{ 0.f, 0.f, 0.f, 0.f, 0.f, 1.f },
-		rt{ 0, 0, 0, 0 },
 		commandList(makeUnique<D3D12Core::GraphicsCommandList>()),
 		switchGraphicsPipelineState(false),
 		blendStateOverride(D3D12Core::INVALID_STATE_ID),
@@ -277,11 +288,6 @@ namespace Gear::Core
 	                                               const uint32_t numRenderTargets,
 	                                               const Resource::DepthStencilDesc& depthStencil)
 	{
-		if (numRenderTargets > D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT)
-		{
-			THROWLOG(LOGERROR() << "无法绑定 8 个以上的渲染目标");
-		}
-
 		switchGraphicsPipelineState = true;
 
 		cachedRenderTargetFormatsPtrOffset = renderTargetFormatsPtrOffset;
@@ -429,11 +435,6 @@ namespace Gear::Core
 	                                               const uint32_t numVertexBuffers,
 	                                               const uint32_t startSlot)
 	{
-		if (startSlot + numVertexBuffers > D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT)
-		{
-			THROWLOG(LOGERROR() << "无法绑定更多的顶点缓冲");
-		}
-
 		for (uint32_t i = 0; i < numVertexBuffers; i++)
 		{
 			const uint32_t slot = startSlot + i;
@@ -518,29 +519,83 @@ namespace Gear::Core
 		}
 	}
 
-	void GraphicsCommandExecuter::setViewport(const float width, const float height)
+	void GraphicsCommandExecuter::setViewports(const uint64_t viewportsPtrOffset,
+	                                           const uint32_t numViewports)
 	{
-		vp.Width = width;
+		if (viewportsPtrOffset > viewports.size() || numViewports > viewports.size() - viewportsPtrOffset)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到视口缓存的偏移或数量越界，已跳过本次视口设置";
+#endif
 
-		vp.Height = height;
+			return;
+		}
 
-		commandList->setViewports(1, &vp);
+		const D3D12_VIEWPORT* const pViewports = viewports.data() + viewportsPtrOffset;
+
+		bool same = activeViewportsValid && activeViewports.size() == numViewports;
+
+		if (same)
+		{
+			for (uint32_t i = 0; i < numViewports; i++)
+			{
+				if (!isSameViewport(activeViewports[i], pViewports[i]))
+				{
+					same = false;
+
+					break;
+				}
+			}
+		}
+
+		if (!same)
+		{
+			commandList->setViewports(numViewports, pViewports);
+
+			activeViewports.assign(pViewports, pViewports + numViewports);
+
+			activeViewportsValid = true;
+		}
 	}
 
-	void GraphicsCommandExecuter::setScissorRect(const int32_t left,
-	                                             const int32_t top,
-	                                             const int32_t right,
-	                                             const int32_t bottom)
+	void GraphicsCommandExecuter::setScissorRects(const uint64_t scissorRectsPtrOffset,
+	                                              const uint32_t numScissorRects)
 	{
-		rt.left = left;
+		if (scissorRectsPtrOffset > scissorRects.size() ||
+		    numScissorRects > scissorRects.size() - scissorRectsPtrOffset)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到剪刀矩形缓存的偏移或数量越界，已跳过本次剪刀矩形设置";
+#endif
 
-		rt.top = top;
+			return;
+		}
 
-		rt.right = right;
+		const D3D12_RECT* const pScissorRects = scissorRects.data() + scissorRectsPtrOffset;
 
-		rt.bottom = bottom;
+		bool same = activeScissorRectsValid && activeScissorRects.size() == numScissorRects;
 
-		commandList->setScissorRects(1, &rt);
+		if (same)
+		{
+			for (uint32_t i = 0; i < numScissorRects; i++)
+			{
+				if (!isSameScissorRect(activeScissorRects[i], pScissorRects[i]))
+				{
+					same = false;
+
+					break;
+				}
+			}
+		}
+
+		if (!same)
+		{
+			commandList->setScissorRects(numScissorRects, pScissorRects);
+
+			activeScissorRects.assign(pScissorRects, pScissorRects + numScissorRects);
+
+			activeScissorRectsValid = true;
+		}
 	}
 
 	void GraphicsCommandExecuter::draw(const uint32_t vertexCountPerInstance,
@@ -681,6 +736,10 @@ namespace Gear::Core
 
 		vertexBufferViews.clear();
 
+		viewports.clear();
+
+		scissorRects.clear();
+
 		for (uint32_t i = 0; i < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); i++)
 		{
 			shaderConstants[i].clear();
@@ -707,8 +766,7 @@ namespace Gear::Core
 
 		resetWindowStates(true);
 
-		//不需要 resetRootResources，因为一般都会调 setPipelineState
-		//resetRootResources()
+		resetRootResources();
 	}
 
 	void GraphicsCommandExecuter::resetThirdPartyStates()
@@ -772,6 +830,16 @@ namespace Gear::Core
 		return vertexBufferViews.size();
 	}
 
+	uint64_t GraphicsCommandExecuter::getViewportsWriteLocation() const
+	{
+		return viewports.size();
+	}
+
+	uint64_t GraphicsCommandExecuter::getScissorRectsWriteLocation() const
+	{
+		return scissorRects.size();
+	}
+
 	uint64_t GraphicsCommandExecuter::getShaderConstantsWriteLocation(
 		const D3D12Core::ShaderType shaderType) const
 	{
@@ -807,6 +875,18 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::pushVertexBufferView(const D3D12_VERTEX_BUFFER_VIEW& view)
 	{
 		vertexBufferViews.push_back(view);
+	}
+
+	void GraphicsCommandExecuter::pushViewports(const D3D12_VIEWPORT* const srcBegin,
+	                                            const uint32_t count)
+	{
+		viewports.insert(viewports.end(), srcBegin, srcBegin + count);
+	}
+
+	void GraphicsCommandExecuter::pushScissorRects(const D3D12_RECT* const srcBegin,
+	                                               const uint32_t count)
+	{
+		scissorRects.insert(scissorRects.end(), srcBegin, srcBegin + count);
 	}
 
 	void GraphicsCommandExecuter::pushShaderConstants(const D3D12Core::ShaderType shaderType,
@@ -854,6 +934,10 @@ namespace Gear::Core
 		resetGraphicsRootSignature();
 
 		resetPrimitiveTopology();
+
+		resetViewports();
+
+		resetScissorRects();
 	}
 
 	void GraphicsCommandExecuter::resetTrackedComputeStates()
@@ -1507,27 +1591,11 @@ namespace Gear::Core
 
 	const D3D12Core::RootSignature* GraphicsCommandExecuter::getGraphicsRootSignature() const
 	{
-		//这些检测只能预防第一次，剩余情况只能靠 D3D12 调试层，Release模式下不检测
-#ifdef _DEBUG
-		if (graphicsRootSignature == nullptr)
-		{
-			THROWLOG(LOGERROR() << "没有检测到图形根签名绑定，是否忘记设置管线状态？");
-		}
-#endif // _DEBUG
-
 		return graphicsRootSignature;
 	}
 
 	const D3D12Core::RootSignature* GraphicsCommandExecuter::getComputeRootSignature() const
 	{
-		//这些检测只能预防第一次，剩余情况只能靠 D3D12 调试层，Release模式下不检测
-#ifdef _DEBUG
-		if (computeRootSignature == nullptr)
-		{
-			THROWLOG(LOGERROR() << "没有检测到计算根签名绑定，是否忘记设置管线状态？");
-		}
-#endif // _DEBUG
-
 		return computeRootSignature;
 	}
 
@@ -1558,13 +1626,13 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::prepareDrawCallResources()
 	{
+		if (graphicsState == nullptr)
+		{
+			THROWLOG(LOGERROR() << "draw 前必须设置图形管线状态");
+		}
+
 		if (switchGraphicsPipelineState)
 		{
-			if (!graphicsState)
-			{
-				THROWLOG(LOGERROR() << "draw 前必须设置图形管线状态");
-			}
-
 			//这些检测只能预防第一次，剩余情况只能靠 D3D12 调试层
 #ifdef _DEBUG
 			if (!cachedNumRenderTargets && cachedDepthStencilFormat == FMT::UNKNOWN)
@@ -1671,6 +1739,20 @@ namespace Gear::Core
 		cachedPrimitiveTopologyType = TOPOLOGY::TYPE::UNDEFINED;
 	}
 
+	void GraphicsCommandExecuter::resetViewports()
+	{
+		activeViewports.clear();
+
+		activeViewportsValid = false;
+	}
+
+	void GraphicsCommandExecuter::resetScissorRects()
+	{
+		activeScissorRects.clear();
+
+		activeScissorRectsValid = false;
+	}
+
 	void GraphicsCommandExecuter::resetComputeRootSignature()
 	{
 		computeRootSignature = nullptr;
@@ -1678,69 +1760,43 @@ namespace Gear::Core
 		resetRootParameterCache<false>();
 	}
 
-	void GraphicsCommandExecuter::constantsWriteCheck(const D3D12Core::ShaderType shaderType,
+	bool GraphicsCommandExecuter::constantsWriteCheck(const D3D12Core::ShaderType shaderType,
 	                                                  const uint32_t numWrite,
 	                                                  const uint32_t offset) const
 	{
-		uint32_t numShaderConstants = 0u;
-
-		switch (shaderType)
+		if (!checkShaderRootParameterState<false>(shaderType))
 		{
-		case D3D12Core::ShaderType::VERTEX:
-		case D3D12Core::ShaderType::HULL:
-		case D3D12Core::ShaderType::DOMAIN:
-		case D3D12Core::ShaderType::GEOMETRY:
-		case D3D12Core::ShaderType::PIXEL:
-		case D3D12Core::ShaderType::AMPLIFICATION:
-		case D3D12Core::ShaderType::MESH:
-			numShaderConstants = getGraphicsRootSignature()->getNumShaderConstants(shaderType);
-			break;
-		case D3D12Core::ShaderType::COMPUTE:
-			numShaderConstants = getComputeRootSignature()->getNumShaderConstants(shaderType);
-			break;
-		default:
-			break;
+			return false;
 		}
+
+		const D3D12Core::RootSignature* const rootSignature =
+			shaderType == D3D12Core::ShaderType::COMPUTE ? getComputeRootSignature() :
+			                                               getGraphicsRootSignature();
+
+		if (!rootSignature->hasShaderRootParameters(shaderType))
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到当前根签名没有为" << D3D12Core::getShaderTypeName(shaderType)
+						 << "分配根常量参数，已跳过本次根常量设置";
+#endif
+			return false;
+		}
+
+		const uint32_t numShaderConstants = rootSignature->getNumShaderConstants(shaderType);
 
 		if (numWrite > numShaderConstants || offset > numShaderConstants - numWrite)
 		{
-			std::string shaderName = "";
-
-			switch (shaderType)
-			{
-			case D3D12Core::ShaderType::VERTEX:
-				shaderName = "顶点着色器";
-				break;
-			case D3D12Core::ShaderType::HULL:
-				shaderName = "外壳着色器";
-				break;
-			case D3D12Core::ShaderType::DOMAIN:
-				shaderName = "域着色器";
-				break;
-			case D3D12Core::ShaderType::GEOMETRY:
-				shaderName = "几何着色器";
-				break;
-			case D3D12Core::ShaderType::PIXEL:
-				shaderName = "像素着色器";
-				break;
-			case D3D12Core::ShaderType::COMPUTE:
-				shaderName = "计算着色器";
-				break;
-			case D3D12Core::ShaderType::AMPLIFICATION:
-				shaderName = "放大着色器";
-				break;
-			case D3D12Core::ShaderType::MESH:
-				shaderName = "网格着色器";
-				break;
-			default:
-				break;
-			}
-
+#ifdef _DEBUG
 			const uint64_t end = static_cast<uint64_t>(offset) + numWrite - 1u;
 
-			THROWLOG(LOGERROR() << "侦测到常量写入终止位置" << end << "越界" << shaderName
-			                    << "的常量写入终止位置最高为" << numShaderConstants - 1u);
+			LOGWARNING() << "侦测到" << D3D12Core::getShaderTypeName(shaderType) << "的根常量写入区间["
+						 << offset << ", " << end << "]超出当前根签名分配的上限" << numShaderConstants
+						 << "，已跳过本次根常量设置";
+#endif
+			return false;
 		}
+
+		return true;
 	}
 
 	void GraphicsCommandExecuter::bindWindowState(const Resource::IndexBufferDesc::TransitionDesc& desc)

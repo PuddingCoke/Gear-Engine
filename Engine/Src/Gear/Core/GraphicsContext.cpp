@@ -32,11 +32,11 @@
 
 #include <Gear/Core/GraphicsCommand/SetRenderStateCommands.h>
 
-#include <Gear/Core/GraphicsCommand/SetScissorRectCommand.h>
+#include <Gear/Core/GraphicsCommand/SetScissorRectsCommand.h>
 
 #include <Gear/Core/D3D12Core/RenderStatePool.h>
 
-#include <Gear/Core/GraphicsCommand/SetViewportCommand.h>
+#include <Gear/Core/GraphicsCommand/SetViewportsCommand.h>
 
 #include <Gear/Core/GraphicsCommand/UpdateBufferCommand.h>
 
@@ -79,7 +79,12 @@ namespace Gear::Core
 
 		if (size > uploadHeapSize)
 		{
-			THROWLOG(LOGERROR() << "侦测到更新缓冲的大小" << size << "超出上传堆的大小" << uploadHeapSize);
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到更新缓冲的大小" << size << "超出上传堆的大小" << uploadHeapSize
+						 << "，已跳过本次缓冲更新";
+#endif
+
+			return;
 		}
 
 		updateResources.uploadHeap->update(0, data, size);
@@ -267,7 +272,7 @@ namespace Gear::Core
 		pendingRenderTargetKind = PendingRenderTargetKind::DEFAULT;
 	}
 
-	void GraphicsContext::clearDefRenderTargetInstant(const float clearValue[4])
+	void GraphicsContext::clearDefRenderTarget(const float clearValue[4])
 	{
 		auto* const command = ClearDefRenderTargetCommand::acquire();
 
@@ -471,20 +476,72 @@ namespace Gear::Core
 
 	void GraphicsContext::setPrimitiveTopology(const D3D12_PRIMITIVE_TOPOLOGY topology)
 	{
-		auto* const command = SetPrimitiveTopologyCommand::acquire();
+#ifdef _DEBUG
+		if (primitiveTopologyDirty)
+		{
+			LOGWARNING() << "侦测到同一批次内重复设置了图元拓扑，后写设置将覆盖先写设置";
+		}
+#endif
 
-		command->set(topology);
+		pendingPrimitiveTopology = topology;
 
-		pushGraphicsCommand(command);
+		primitiveTopologyDirty = true;
+	}
+
+	void GraphicsContext::setViewports(const D3D12_VIEWPORT* const viewports,
+	                                   const uint32_t numViewports)
+	{
+		if (viewports == nullptr)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到传入的视口指针为 nullptr，已丢弃本次视口设置";
+#endif
+
+			return;
+		}
+
+		if (numViewports == 0u)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到设置的视口数量为0，已丢弃本次视口设置";
+#endif
+
+			return;
+		}
+
+		if (numViewports > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到设置的视口数量" << numViewports << "超出上限"
+						 << D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE
+						 << "，已丢弃本次视口设置";
+#endif
+
+			return;
+		}
+
+#ifdef _DEBUG
+		if (viewportsDirty)
+		{
+			LOGWARNING() << "侦测到同一批次内重复设置了视口，后写设置将覆盖先写设置";
+		}
+#endif
+
+		pendingViewports.assign(viewports, viewports + numViewports);
+
+		viewportsDirty = true;
+	}
+
+	void GraphicsContext::setViewport(const D3D12_VIEWPORT& viewport)
+	{
+		setViewports(&viewport, 1u);
 	}
 
 	void GraphicsContext::setViewport(const float width, const float height)
 	{
-		auto* const command = SetViewportCommand::acquire();
+		const D3D12_VIEWPORT viewport = { 0.f, 0.f, width, height, 0.f, 1.f };
 
-		command->set(width, height);
-
-		pushGraphicsCommand(command);
+		setViewports(&viewport, 1u);
 	}
 
 	void GraphicsContext::setViewport(const uint32_t width, const uint32_t height)
@@ -497,16 +554,63 @@ namespace Gear::Core
 		setViewport(dimension.x, dimension.y);
 	}
 
+	void GraphicsContext::setScissorRects(const D3D12_RECT* const scissorRects,
+	                                      const uint32_t numScissorRects)
+	{
+		if (scissorRects == nullptr)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到传入的剪刀矩形指针为 nullptr，已丢弃本次剪刀矩形设置";
+#endif
+
+			return;
+		}
+
+		if (numScissorRects == 0u)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到设置的剪刀矩形数量为0，已丢弃本次剪刀矩形设置";
+#endif
+
+			return;
+		}
+
+		if (numScissorRects > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到设置的剪刀矩形数量" << numScissorRects << "超出上限"
+						 << D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE
+						 << "，已丢弃本次剪刀矩形设置";
+#endif
+
+			return;
+		}
+
+#ifdef _DEBUG
+		if (scissorRectsDirty)
+		{
+			LOGWARNING() << "侦测到同一批次内重复设置了剪刀矩形，后写设置将覆盖先写设置";
+		}
+#endif
+
+		pendingScissorRects.assign(scissorRects, scissorRects + numScissorRects);
+
+		scissorRectsDirty = true;
+	}
+
+	void GraphicsContext::setScissorRect(const D3D12_RECT& scissorRect)
+	{
+		setScissorRects(&scissorRect, 1u);
+	}
+
 	void GraphicsContext::setScissorRect(const int32_t left,
 	                                     const int32_t top,
 	                                     const int32_t right,
 	                                     const int32_t bottom)
 	{
-		auto* const command = SetScissorRectCommand::acquire();
+		const D3D12_RECT scissorRect = { left, top, right, bottom };
 
-		command->set(left, top, right, bottom);
-
-		pushGraphicsCommand(command);
+		setScissorRects(&scissorRect, 1u);
 	}
 
 	void GraphicsContext::setScissorRect(const float left,
@@ -546,6 +650,15 @@ namespace Gear::Core
 	                           const uint32_t startVertexLocation,
 	                           const uint32_t startInstanceLocation)
 	{
+		if (pendingComputeState)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到当前待提交的是计算管线状态，不能调用绘制，已忽略本次绘制";
+#endif
+
+			return;
+		}
+
 		if (vertexCountPerInstance == 0u || instanceCount == 0u)
 		{
 #ifdef _DEBUG
@@ -578,6 +691,15 @@ namespace Gear::Core
 	                                  const int32_t baseVertexLocation,
 	                                  const uint32_t startInstanceLocation)
 	{
+		if (pendingComputeState)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到当前待提交的是计算管线状态，不能调用索引绘制，已忽略本次绘制";
+#endif
+
+			return;
+		}
+
 		if (indexCountPerInstance == 0u || instanceCount == 0u)
 		{
 #ifdef _DEBUG
@@ -607,6 +729,15 @@ namespace Gear::Core
 	                                  const uint32_t threadGroupCountY,
 	                                  const uint32_t threadGroupCountZ)
 	{
+		if (pendingGraphicsState)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到当前待提交的是图形管线状态，不能调用分发，已忽略本次分发";
+#endif
+
+			return;
+		}
+
 		if (threadGroupCountX == 0u || threadGroupCountY == 0u || threadGroupCountZ == 0u)
 		{
 #ifdef _DEBUG
@@ -633,6 +764,15 @@ namespace Gear::Core
 	                                  const uint32_t dispatchThreadCountY,
 	                                  const uint32_t dispatchThreadCountZ)
 	{
+		if (pendingGraphicsState)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到当前待提交的是图形管线状态，不能调用分发，已忽略本次分发";
+#endif
+
+			return;
+		}
+
 		if (dispatchThreadCountX == 0u || dispatchThreadCountY == 0u || dispatchThreadCountZ == 0u)
 		{
 #ifdef _DEBUG
@@ -671,23 +811,40 @@ namespace Gear::Core
 
 		if (indexTableUpdateList.size())
 		{
-			THROWLOG(LOGERROR()
-			         << "侦测到" << COLORIZEVAR(indexTableUpdateList)
-			         << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？");
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到" << COLORIZEVAR(indexTableUpdateList)
+						 << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？已丢弃残留的索引表更新请求";
+#endif
+
+			for (const Resource::IndexTableDesc& indexTableDesc : indexTableUpdateList)
+			{
+				if (indexTableDesc.updater)
+				{
+					indexTableDesc.updater->setInCheckedList(false);
+				}
+			}
+
+			indexTableUpdateList.clear();
 		}
 
 		if (uploadHeapCopyCommands.size())
 		{
-			THROWLOG(LOGERROR()
-			         << "侦测到" << COLORIZEVAR(uploadHeapCopyCommands)
-			         << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？");
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到" << COLORIZEVAR(uploadHeapCopyCommands)
+						 << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？已丢弃残留的上传拷贝命令";
+#endif
+
+			uploadHeapCopyCommands.clear();
 		}
 
 		if (graphicsCommands.size())
 		{
-			THROWLOG(LOGERROR()
-			         << "侦测到" << COLORIZEVAR(graphicsCommands)
-			         << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？");
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到" << COLORIZEVAR(graphicsCommands)
+						 << "非空，是否忘记调用 end 方法又或者是在调用 begin 方法前调用了图形上下文的方法？已丢弃残留的图形命令";
+#endif
+
+			graphicsCommands.clear();
 		}
 
 		discardPendingPassStates();
@@ -950,6 +1107,21 @@ namespace Gear::Core
 		{
 			LOGWARNING() << "侦测到未提交的索引缓冲设置，已丢弃";
 		}
+
+		if (primitiveTopologyDirty)
+		{
+			LOGWARNING() << "侦测到未提交的图元拓扑设置，已丢弃";
+		}
+
+		if (viewportsDirty)
+		{
+			LOGWARNING() << "侦测到未提交的视口设置，已丢弃";
+		}
+
+		if (scissorRectsDirty)
+		{
+			LOGWARNING() << "侦测到未提交的剪刀矩形设置，已丢弃";
+		}
 #endif
 
 		pendingRenderTargets.clear();
@@ -963,6 +1135,18 @@ namespace Gear::Core
 		pendingVertexBuffers.clear();
 
 		indexBufferDirty = false;
+
+		pendingPrimitiveTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+
+		primitiveTopologyDirty = false;
+
+		pendingViewports.clear();
+
+		viewportsDirty = false;
+
+		pendingScissorRects.clear();
+
+		scissorRectsDirty = false;
 	}
 
 	void GraphicsContext::flushPendingClears()
@@ -1031,6 +1215,12 @@ namespace Gear::Core
 		flushPendingVertexBuffers();
 
 		flushPendingIndexBuffer();
+
+		flushPendingPrimitiveTopology();
+
+		flushPendingViewports();
+
+		flushPendingScissorRects();
 
 		flushShaderConstants<D3D12Core::ShaderType::VERTEX>();
 
@@ -1194,6 +1384,70 @@ namespace Gear::Core
 		pushGraphicsCommand(command);
 
 		indexBufferDirty = false;
+	}
+
+	void GraphicsContext::flushPendingPrimitiveTopology()
+	{
+		if (!primitiveTopologyDirty)
+		{
+			return;
+		}
+
+		auto* const command = SetPrimitiveTopologyCommand::acquire();
+
+		command->set(pendingPrimitiveTopology);
+
+		pushGraphicsCommand(command);
+
+		pendingPrimitiveTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+
+		primitiveTopologyDirty = false;
+	}
+
+	void GraphicsContext::flushPendingViewports()
+	{
+		if (!viewportsDirty)
+		{
+			return;
+		}
+
+		const uint64_t offset = graphicsCommandExecuter->getViewportsWriteLocation();
+
+		graphicsCommandExecuter->pushViewports(pendingViewports.data(),
+		                                       static_cast<uint32_t>(pendingViewports.size()));
+
+		auto* const command = SetViewportsCommand::acquire();
+
+		command->set(offset, static_cast<uint32_t>(pendingViewports.size()));
+
+		pushGraphicsCommand(command);
+
+		pendingViewports.clear();
+
+		viewportsDirty = false;
+	}
+
+	void GraphicsContext::flushPendingScissorRects()
+	{
+		if (!scissorRectsDirty)
+		{
+			return;
+		}
+
+		const uint64_t offset = graphicsCommandExecuter->getScissorRectsWriteLocation();
+
+		graphicsCommandExecuter->pushScissorRects(pendingScissorRects.data(),
+		                                          static_cast<uint32_t>(pendingScissorRects.size()));
+
+		auto* const command = SetScissorRectsCommand::acquire();
+
+		command->set(offset, static_cast<uint32_t>(pendingScissorRects.size()));
+
+		pushGraphicsCommand(command);
+
+		pendingScissorRects.clear();
+
+		scissorRectsDirty = false;
 	}
 
 	void GraphicsContext::flushPendingRenderStates()

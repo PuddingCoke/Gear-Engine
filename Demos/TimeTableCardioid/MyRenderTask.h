@@ -53,9 +53,9 @@ protected:
 
 		context->setDefRenderTarget();
 
-		context->setViewportSimple(Graphics::getWidth(), Graphics::getHeight());
+		context->clearDefRenderTarget(DirectX::Colors::Black);
 
-		context->clearDefRenderTargetInstant(DirectX::Colors::Black);
+		context->setViewportSimple(Graphics::getWidth(), Graphics::getHeight());
 
 		Color color = Color::hsvToRgb({ hue, 1.f, 1.f });
 
