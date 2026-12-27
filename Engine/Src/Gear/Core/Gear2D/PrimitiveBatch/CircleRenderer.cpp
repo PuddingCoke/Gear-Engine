@@ -63,7 +63,7 @@ namespace Gear::Core::Gear2D
 		batchStart = 0u;
 	}
 
-	void CircleRenderer::flush(GraphicsContext& context)
+	void CircleRenderer::flush(GraphicsContext& context, const RenderStateOverrides& renderStates)
 	{
 		if (!hasData())
 		{
@@ -75,6 +75,22 @@ namespace Gear::Core::Gear2D
 		const uint32_t instanceCount = (idx - batchStart) / floatsPerInstance;
 
 		context.setPipelineState(*state);
+
+		//动态三态必须在setPipelineState之后设置，否则会被丢弃
+		if (renderStates.blendState)
+		{
+			context.setBlendState(*renderStates.blendState);
+		}
+
+		if (renderStates.rasterizerState)
+		{
+			context.setRasterizerState(*renderStates.rasterizerState);
+		}
+
+		if (renderStates.depthStencilState)
+		{
+			context.setDepthStencilState(*renderStates.depthStencilState);
+		}
 
 		context.setPrimitiveTopology(TOPOLOGY::POINTLIST);
 

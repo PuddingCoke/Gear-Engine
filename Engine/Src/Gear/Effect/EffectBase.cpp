@@ -4,6 +4,16 @@ namespace Gear::Effect
 {
 	EffectBase::EffectBase(ResourceManager& refResManager,
 	                       const uint32_t width,
+	                       const uint32_t height) :
+		resManager(&refResManager),
+		context(refResManager.getGraphicsContext()),
+		width(width),
+		height(height)
+	{
+	}
+
+	EffectBase::EffectBase(ResourceManager& refResManager,
+	                       const uint32_t width,
 	                       const uint32_t height,
 	                       const DXGI_FORMAT rtvFormat) :
 		outputTexture(ResourceManager::createGraphicsTexture(width, height, rtvFormat, 1, 1, false)),

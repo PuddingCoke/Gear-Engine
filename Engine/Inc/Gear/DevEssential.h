@@ -27,6 +27,8 @@
 
 #include <Gear/Effect/GammaCorrectEffect.h>
 
+#include <Gear/Effect/DissipationEffect.h>
+
 #include <Gear/Camera/FPSCamera.h>
 
 #include <Gear/Camera/OrbitCamera.h>

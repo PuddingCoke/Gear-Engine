@@ -94,12 +94,50 @@ namespace Gear::Core::Gear2D
 		roundCapLineRenderer.addRoundCapLine(x1, y1, x2, y2, startWidth, endWidth, r, g, b, a);
 	}
 
+	void PrimitiveBatch::setBlendState(const D3D12_BLEND_DESC& blendState)
+	{
+		renderStateOverrides.blendState = blendState;
+	}
+
+	void PrimitiveBatch::setRasterizerState(const D3D12_RASTERIZER_DESC& rasterizerState)
+	{
+		renderStateOverrides.rasterizerState = rasterizerState;
+	}
+
+	void PrimitiveBatch::setDepthStencilState(const D3D12_DEPTH_STENCIL_DESC& depthStencilState)
+	{
+		renderStateOverrides.depthStencilState = depthStencilState;
+	}
+
+	void PrimitiveBatch::clearBlendState()
+	{
+		renderStateOverrides.blendState.reset();
+	}
+
+	void PrimitiveBatch::clearRasterizerState()
+	{
+		renderStateOverrides.rasterizerState.reset();
+	}
+
+	void PrimitiveBatch::clearDepthStencilState()
+	{
+		renderStateOverrides.depthStencilState.reset();
+	}
+
+	void PrimitiveBatch::clearRenderStates()
+	{
+		renderStateOverrides = {};
+	}
+
 	void PrimitiveBatch::flush()
 	{
-		lineRenderer.flush(*context);
+		lineRenderer.flush(*context, renderStateOverrides);
 
-		circleRenderer.flush(*context);
+		circleRenderer.flush(*context, renderStateOverrides);
 
-		roundCapLineRenderer.flush(*context);
+		roundCapLineRenderer.flush(*context, renderStateOverrides);
+
+		//三态覆盖仅作用于本次flush，不继承到下一次flush
+		renderStateOverrides = {};
 	}
 }

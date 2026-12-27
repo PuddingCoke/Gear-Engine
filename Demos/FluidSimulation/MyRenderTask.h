@@ -101,6 +101,15 @@ public:
 
 		effect->setThreshold(0.f);
 
+		colorDissipationEffect =
+			DissipationEffect::create(*resManager, Graphics::getWidth(), Graphics::getHeight());
+
+		colorDissipationEffect->setDissipationSpeed(config.colorDissipationSpeed);
+
+		velocityDissipationEffect = DissipationEffect::create(*resManager, simRes.x, simRes.y);
+
+		velocityDissipationEffect->setDissipationSpeed(config.velocityDissipationSpeed);
+
 		kDownEventID = Keyboard::addKeyDownEvent(Keyboard::K,
 		                                         [this](const uint32_t)
 		{
@@ -121,8 +130,6 @@ public:
 	{
 		ImGui::Begin("Parameters");
 		ImGui::SliderFloat("color change speed", &config.colorChangeSpeed, 0.f, 50.f);
-		ImGui::SliderFloat("color dissipation speed", &simulationParam.colorDissipationSpeed, 0.f, 10.f);
-		ImGui::SliderFloat("velocity dissipation speed", &simulationParam.velocityDissipationSpeed, 0.f, 1.f);
 		ImGui::SliderFloat("vorticity intensity", &simulationParam.vorticityIntensity, 0.f, 100.f);
 		ImGui::SliderFloat("radius", &config.splatRadius, 0.f, 1.0f);
 		ImGui::SliderFloat("force", &config.force, 0.f, 10.f);
@@ -137,6 +144,10 @@ public:
 		ImGui::End();
 
 		effect->imGuiCall();
+
+		colorDissipationEffect->imGuiCall("Color Dissipation Effect");
+
+		velocityDissipationEffect->imGuiCall("Velocity Dissipation Effect");
 	}
 
 	void splatVelocityAndColor()
@@ -267,6 +278,10 @@ public:
 			context->setCSConstants({ velocityTex->getAllSRVIndex(), velocityTex->getUAVMipIndex(0) }, co);
 		});
 		context->dispatchDim(velocityTex->get3Dimension());
+
+		//velocity dissipation
+		velocityDissipationEffect->process(*velocityTex->write());
+
 		velocityTex->swap();
 
 		//obstacle
@@ -287,6 +302,10 @@ public:
 				co);
 		});
 		context->dispatchDim(colorTex->get3Dimension());
+
+		//color dissipation
+		colorDissipationEffect->process(*colorTex->write());
+
 		colorTex->swap();
 	}
 
@@ -389,6 +408,10 @@ private:
 
 	BloomEffectPtr effect;
 
+	DissipationEffectPtr colorDissipationEffect;
+
+	DissipationEffectPtr velocityDissipationEffect;
+
 	SwapTexturePtr colorTex;
 
 	SwapTexturePtr velocityTex;
@@ -406,7 +429,7 @@ private:
 	struct Configuration
 	{
 		float colorChangeSpeed = 10.f; //颜色改变速度
-		float colorDissipationSpeed = 1.f; //颜色消散速度
+		float colorDissipationSpeed = 0.99654377f; //颜色消散速度(连续版本，原1.0@144fps换算值)
 		float velocityDissipationSpeed = 0.00f; //速度消散速度
 		float vorticityIntensity = 80.f; //涡流强度
 		float splatRadius = 0.25f; //施加颜色的半径

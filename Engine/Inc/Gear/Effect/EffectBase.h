@@ -35,6 +35,10 @@ namespace Gear::Effect
 
 		EffectBase(ResourceManager& refResManager,
 		           const uint32_t width,
+		           const uint32_t height);
+
+		EffectBase(ResourceManager& refResManager,
+		           const uint32_t width,
 		           const uint32_t height,
 		           const DXGI_FORMAT rtvFormat);
 

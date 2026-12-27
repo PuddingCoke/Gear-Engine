@@ -33,9 +33,7 @@ float2 VelocityAt(const uint2 loc)
 
     const float2 velocity = velocityReadTex.SampleLevel(linearClampSampler, texCoord, 0.0);
     
-    const float dissipation = 1.0 + velocityDissipationSpeed * perframeResource.deltaTime;
-    
-    return velocity / dissipation;
+    return velocity;
 }
 
 [numthreads(16, 9, 1)]

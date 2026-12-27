@@ -7,6 +7,8 @@
 
 #include <Gear/Core/D3D12Core/Shader.h>
 
+#include <Gear/Gear2D/PrimitiveBatch/RenderStateOverrides.h>
+
 #include <Gear/Resource/BufferView.h>
 
 #include <Gear/Utils/Memory.h>
@@ -30,7 +32,7 @@ namespace Gear::Core::Gear2D
 
 		void beginFrame();
 
-		void flush(GraphicsContext& context);
+		void flush(GraphicsContext& context, const RenderStateOverrides& renderStates);
 
 		void endFrame(GraphicsContext& context);
 

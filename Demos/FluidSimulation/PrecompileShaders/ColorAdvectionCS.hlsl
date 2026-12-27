@@ -36,9 +36,7 @@ float4 ColorAt(const uint2 loc)
     
     const float3 color = colorReadTex.SampleLevel(linearClampSampler, texCoord, 0.0).rgb;
     
-    const float dissipation = 1.0 + colorDissipationSpeed * perframeResource.deltaTime;
-    
-    return float4(color / dissipation, 1.0);
+    return float4(color, 1.0);
 }
 
 [numthreads(16, 9, 1)]

@@ -61,6 +61,8 @@ protected:
 
 		batch->beginFrame();
 
+		batch->setBlendState(PipelineStateHelper::blendAddtive);
+
 		batch->drawCircle(cardioid.center.x,
 		                  cardioid.center.y,
 		                  cardioid.radius,
