@@ -290,8 +290,8 @@ namespace Gear::Core
 		//分发线程（设置线程维度）
 		void dispatchDim(const DirectX::XMUINT3 dispatchThreadCount);
 
-		//推送自定义图形命令
-		void pushGraphicsCommand(GraphicsCommand* command);
+		//推送自定义图形命令，可能改变管线状态或根签名等内部状态，会导致上下文遗忘最近一次使用的管线状态
+		void pushCustomGraphicsCommand(GraphicsCommand* command);
 
 		//由RenderTask自动调用
 		void begin();
@@ -352,6 +352,9 @@ namespace Gear::Core
 			PendingRootCBV pendingRootCBV;
 		};
 
+		//预留给引擎内部使用的命令推送接口，不会改变管线状态跟踪
+		void pushGraphicsCommand(GraphicsCommand* command);
+
 		//从提供的ShaderResourceDesc提取索引到shaderConstants
 		template<D3D12Core::ShaderType ShaderType, size_t N>
 		void setShaderConstants(const Resource::ShaderResourceDesc (&descs)[N], uint32_t& offset);
@@ -382,6 +385,7 @@ namespace Gear::Core
 		template<D3D12Core::ShaderType ShaderType>
 		void flushShaderConstantBuffer();
 
+		template<bool IsIllegal>
 		bool discardPendingShaderState(const uint32_t shaderIndex);
 
 		bool discardPendingShaderStates();
@@ -395,6 +399,15 @@ namespace Gear::Core
 		void discardPendingDrawStates();
 
 		void discardPendingPassStates();
+
+		//丢弃除计算着色器外全部图形阶段的非法根常量与根常量缓冲设置
+		void discardInvalidGraphicsShaderStates();
+
+		//校验当前管线状态类型是否允许绘制，不允许时警告并清理非法的图形阶段相关设置
+		bool validateDrawPipelineState(const bool isIndexed);
+
+		//校验当前管线状态类型是否允许分发，不允许时警告并清理非法的计算阶段相关设置
+		bool validateDispatchPipelineState();
 
 		void resetPendingWindowStates();
 
@@ -493,11 +506,80 @@ namespace Gear::Core
 
 		bool depthStencilStateDirty;
 
+		enum class LastPipelineStateType : uint8_t
+		{
+			UNKNOWN,
+			GRAPHICS,
+			COMPUTE
+		};
+
 		//待提交的管线状态，在第一个有效的 draw/dispatch 时才生成命令
 		D3D12Core::GraphicsState* pendingGraphicsState;
 
 		D3D12Core::ComputeState* pendingComputeState;
+
+		//最近一次实际提交到命令流的管线状态类型，经自定义图形命令后失效
+		LastPipelineStateType lastPipelineStateType;
 	};
+
+	template<bool IsIllegal>
+	bool GraphicsContext::discardPendingShaderState(const uint32_t shaderIndex)
+	{
+		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
+
+		const bool hasConstants = !shaderState.constants.empty() || !shaderState.descriptors.empty();
+
+		const bool hasRootCBV = shaderState.pendingRootCBV.kind != PendingRootCBV::Kind::NONE;
+
+		if (!hasConstants && !hasRootCBV)
+		{
+			shaderState.constants.clear();
+
+			shaderState.descriptors.clear();
+
+			return false;
+		}
+
+#ifdef _DEBUG
+		const D3D12Core::ShaderType shaderType = static_cast<D3D12Core::ShaderType>(shaderIndex);
+
+		if (hasConstants)
+		{
+			if constexpr (IsIllegal)
+			{
+				LOGWARNING() << "侦测到非法的" << D3D12Core::getShaderTypeName(shaderType)
+							 << "常量设置，已丢弃";
+			}
+			else
+			{
+				LOGWARNING() << "侦测到未提交的" << D3D12Core::getShaderTypeName(shaderType)
+							 << "常量设置，已丢弃";
+			}
+		}
+
+		if (hasRootCBV)
+		{
+			if constexpr (IsIllegal)
+			{
+				LOGWARNING() << "侦测到非法的" << D3D12Core::getShaderTypeName(shaderType)
+							 << "根常量缓冲设置，已丢弃";
+			}
+			else
+			{
+				LOGWARNING() << "侦测到未提交的" << D3D12Core::getShaderTypeName(shaderType)
+							 << "根常量缓冲设置，已丢弃";
+			}
+		}
+#endif
+
+		shaderState.pendingRootCBV.kind = PendingRootCBV::Kind::NONE;
+
+		shaderState.constants.clear();
+
+		shaderState.descriptors.clear();
+
+		return true;
+	}
 
 	template<size_t N>
 	inline void GraphicsContext::setVSConstants(const Resource::ShaderResourceDesc (&descs)[N],

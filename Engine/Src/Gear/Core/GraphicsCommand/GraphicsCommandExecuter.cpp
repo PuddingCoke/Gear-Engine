@@ -533,13 +533,17 @@ namespace Gear::Core
 
 		const D3D12_VIEWPORT* const pViewports = viewports.data() + viewportsPtrOffset;
 
-		bool same = activeViewportsValid && activeViewports.size() == numViewports;
+		bool same = cachedViewportsPtrOffset != UINT64_MAX && cachedNumViewports == numViewports &&
+		            cachedViewportsPtrOffset <= viewports.size() &&
+		            cachedNumViewports <= viewports.size() - cachedViewportsPtrOffset;
 
 		if (same)
 		{
+			const D3D12_VIEWPORT* const pCachedViewports = viewports.data() + cachedViewportsPtrOffset;
+
 			for (uint32_t i = 0; i < numViewports; i++)
 			{
-				if (!isSameViewport(activeViewports[i], pViewports[i]))
+				if (!isSameViewport(pCachedViewports[i], pViewports[i]))
 				{
 					same = false;
 
@@ -552,9 +556,9 @@ namespace Gear::Core
 		{
 			commandList->setViewports(numViewports, pViewports);
 
-			activeViewports.assign(pViewports, pViewports + numViewports);
+			cachedViewportsPtrOffset = viewportsPtrOffset;
 
-			activeViewportsValid = true;
+			cachedNumViewports = numViewports;
 		}
 	}
 
@@ -573,13 +577,17 @@ namespace Gear::Core
 
 		const D3D12_RECT* const pScissorRects = scissorRects.data() + scissorRectsPtrOffset;
 
-		bool same = activeScissorRectsValid && activeScissorRects.size() == numScissorRects;
+		bool same = cachedScissorRectsPtrOffset != UINT64_MAX && cachedNumScissorRects == numScissorRects &&
+		            cachedScissorRectsPtrOffset <= scissorRects.size() &&
+		            cachedNumScissorRects <= scissorRects.size() - cachedScissorRectsPtrOffset;
 
 		if (same)
 		{
+			const D3D12_RECT* const pCachedScissorRects = scissorRects.data() + cachedScissorRectsPtrOffset;
+
 			for (uint32_t i = 0; i < numScissorRects; i++)
 			{
-				if (!isSameScissorRect(activeScissorRects[i], pScissorRects[i]))
+				if (!isSameScissorRect(pCachedScissorRects[i], pScissorRects[i]))
 				{
 					same = false;
 
@@ -592,9 +600,9 @@ namespace Gear::Core
 		{
 			commandList->setScissorRects(numScissorRects, pScissorRects);
 
-			activeScissorRects.assign(pScissorRects, pScissorRects + numScissorRects);
+			cachedScissorRectsPtrOffset = scissorRectsPtrOffset;
 
-			activeScissorRectsValid = true;
+			cachedNumScissorRects = numScissorRects;
 		}
 	}
 
@@ -1728,16 +1736,16 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::resetViewports()
 	{
-		activeViewports.clear();
+		cachedViewportsPtrOffset = UINT64_MAX;
 
-		activeViewportsValid = false;
+		cachedNumViewports = 0u;
 	}
 
 	void GraphicsCommandExecuter::resetScissorRects()
 	{
-		activeScissorRects.clear();
+		cachedScissorRectsPtrOffset = UINT64_MAX;
 
-		activeScissorRectsValid = false;
+		cachedNumScissorRects = 0u;
 	}
 
 	void GraphicsCommandExecuter::resetComputeRootSignature()
@@ -1745,45 +1753,6 @@ namespace Gear::Core
 		computeRootSignature = nullptr;
 
 		resetRootParameterCache<false>();
-	}
-
-	bool GraphicsCommandExecuter::constantsWriteCheck(const D3D12Core::ShaderType shaderType,
-	                                                  const uint32_t numWrite,
-	                                                  const uint32_t offset) const
-	{
-		if (!checkShaderRootParameterState<false>(shaderType))
-		{
-			return false;
-		}
-
-		const D3D12Core::RootSignature* const rootSignature =
-			shaderType == D3D12Core::ShaderType::COMPUTE ? getComputeRootSignature() :
-			                                               getGraphicsRootSignature();
-
-		if (!rootSignature->hasShaderRootParameters(shaderType))
-		{
-#ifdef _DEBUG
-			LOGWARNING() << "侦测到当前根签名没有为" << D3D12Core::getShaderTypeName(shaderType)
-						 << "分配根常量参数，已跳过本次根常量设置";
-#endif
-			return false;
-		}
-
-		const uint32_t numShaderConstants = rootSignature->getNumShaderConstants(shaderType);
-
-		if (numWrite > numShaderConstants || offset > numShaderConstants - numWrite)
-		{
-#ifdef _DEBUG
-			const uint64_t end = static_cast<uint64_t>(offset) + numWrite - 1u;
-
-			LOGWARNING() << "侦测到" << D3D12Core::getShaderTypeName(shaderType) << "的根常量写入区间["
-						 << offset << ", " << end << "]超出当前根签名分配的上限" << numShaderConstants
-						 << "，已跳过本次根常量设置";
-#endif
-			return false;
-		}
-
-		return true;
 	}
 
 	void GraphicsCommandExecuter::bindWindowState(const Resource::IndexBufferDesc::TransitionDesc& desc)

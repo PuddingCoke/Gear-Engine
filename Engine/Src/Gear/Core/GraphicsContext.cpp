@@ -54,7 +54,8 @@ namespace Gear::Core
 		rasterizerStateDirty(false),
 		depthStencilStateDirty(false),
 		pendingGraphicsState(nullptr),
-		pendingComputeState(nullptr)
+		pendingComputeState(nullptr),
+		lastPipelineStateType(LastPipelineStateType::UNKNOWN)
 	{
 	}
 
@@ -645,17 +646,86 @@ namespace Gear::Core
 		setScissorRect(0, 0, static_cast<int32_t>(dimension.x), static_cast<int32_t>(dimension.y));
 	}
 
+	bool GraphicsContext::validateDrawPipelineState(const bool isIndexed)
+	{
+		[[maybe_unused]] const char* const drawName = isIndexed ? "索引绘制" : "绘制";
+
+		if (pendingComputeState)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到当前待提交的是计算管线状态，与" << drawName << "调用互斥，不能调用"
+						 << drawName << "，已忽略本次" << drawName;
+#endif
+
+			discardInvalidGraphicsShaderStates();
+
+			return false;
+		}
+
+		if (pendingGraphicsState == nullptr && lastPipelineStateType != LastPipelineStateType::GRAPHICS)
+		{
+#ifdef _DEBUG
+			if (lastPipelineStateType == LastPipelineStateType::COMPUTE)
+			{
+				LOGWARNING() << "侦测到最近一次使用的管线状态为计算管线状态且未设置新的图形管线状态，与" << drawName
+							 << "调用互斥，不能调用" << drawName << "，已忽略本次" << drawName;
+			}
+			else
+			{
+				LOGWARNING() << "侦测到最近一次使用的管线状态为UNKNOWN（本帧尚未提交管线状态或经自定义图形命令后失效）且未设置新的图形管线状态，无法确认管线状态类型，不能调用"
+							 << drawName << "，已忽略本次" << drawName;
+			}
+#endif
+
+			discardInvalidGraphicsShaderStates();
+
+			return false;
+		}
+
+		return true;
+	}
+
+	bool GraphicsContext::validateDispatchPipelineState()
+	{
+		if (pendingGraphicsState)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "侦测到当前待提交的是图形管线状态，与分发调用互斥，不能调用分发，已忽略本次分发";
+#endif
+
+			discardPendingShaderState<true>(static_cast<uint32_t>(D3D12Core::ShaderType::COMPUTE));
+
+			return false;
+		}
+
+		if (pendingComputeState == nullptr && lastPipelineStateType != LastPipelineStateType::COMPUTE)
+		{
+#ifdef _DEBUG
+			if (lastPipelineStateType == LastPipelineStateType::GRAPHICS)
+			{
+				LOGWARNING() << "侦测到最近一次使用的管线状态为图形管线状态且未设置新的计算管线状态，与分发调用互斥，不能调用分发，已忽略本次分发";
+			}
+			else
+			{
+				LOGWARNING() << "侦测到最近一次使用的管线状态为UNKNOWN（本帧尚未提交管线状态或经自定义图形命令后失效）且未设置新的计算管线状态，无法确认管线状态类型，不能调用分发，已忽略本次分发";
+			}
+#endif
+
+			discardPendingShaderState<true>(static_cast<uint32_t>(D3D12Core::ShaderType::COMPUTE));
+
+			return false;
+		}
+
+		return true;
+	}
+
 	void GraphicsContext::draw(const uint32_t vertexCountPerInstance,
 	                           const uint32_t instanceCount,
 	                           const uint32_t startVertexLocation,
 	                           const uint32_t startInstanceLocation)
 	{
-		if (pendingComputeState)
+		if (!validateDrawPipelineState(false))
 		{
-#ifdef _DEBUG
-			LOGWARNING() << "侦测到当前待提交的是计算管线状态，不能调用绘制，已忽略本次绘制";
-#endif
-
 			return;
 		}
 
@@ -691,12 +761,8 @@ namespace Gear::Core
 	                                  const int32_t baseVertexLocation,
 	                                  const uint32_t startInstanceLocation)
 	{
-		if (pendingComputeState)
+		if (!validateDrawPipelineState(true))
 		{
-#ifdef _DEBUG
-			LOGWARNING() << "侦测到当前待提交的是计算管线状态，不能调用索引绘制，已忽略本次绘制";
-#endif
-
 			return;
 		}
 
@@ -729,12 +795,8 @@ namespace Gear::Core
 	                                  const uint32_t threadGroupCountY,
 	                                  const uint32_t threadGroupCountZ)
 	{
-		if (pendingGraphicsState)
+		if (!validateDispatchPipelineState())
 		{
-#ifdef _DEBUG
-			LOGWARNING() << "侦测到当前待提交的是图形管线状态，不能调用分发，已忽略本次分发";
-#endif
-
 			return;
 		}
 
@@ -764,12 +826,8 @@ namespace Gear::Core
 	                                  const uint32_t dispatchThreadCountY,
 	                                  const uint32_t dispatchThreadCountZ)
 	{
-		if (pendingGraphicsState)
+		if (!validateDispatchPipelineState())
 		{
-#ifdef _DEBUG
-			LOGWARNING() << "侦测到当前待提交的是图形管线状态，不能调用分发，已忽略本次分发";
-#endif
-
 			return;
 		}
 
@@ -803,6 +861,13 @@ namespace Gear::Core
 	void GraphicsContext::pushGraphicsCommand(GraphicsCommand* command)
 	{
 		graphicsCommands.push_back(command);
+	}
+
+	void GraphicsContext::pushCustomGraphicsCommand(GraphicsCommand* command)
+	{
+		graphicsCommands.push_back(command);
+
+		lastPipelineStateType = LastPipelineStateType::UNKNOWN;
 	}
 
 	void GraphicsContext::begin()
@@ -848,6 +913,8 @@ namespace Gear::Core
 		}
 
 		discardPendingPassStates();
+
+		lastPipelineStateType = LastPipelineStateType::UNKNOWN;
 
 		resetPendingWindowStates();
 
@@ -910,55 +977,13 @@ namespace Gear::Core
 		return graphicsCommandExecuter->getCommandList();
 	}
 
-	bool GraphicsContext::discardPendingShaderState(const uint32_t shaderIndex)
-	{
-		PendingShaderState& shaderState = pendingShaderStates[shaderIndex];
-
-		const bool hasConstants = !shaderState.constants.empty() || !shaderState.descriptors.empty();
-
-		const bool hasRootCBV = shaderState.pendingRootCBV.kind != PendingRootCBV::Kind::NONE;
-
-		if (!hasConstants && !hasRootCBV)
-		{
-			shaderState.constants.clear();
-
-			shaderState.descriptors.clear();
-
-			return false;
-		}
-
-#ifdef _DEBUG
-		const D3D12Core::ShaderType shaderType = static_cast<D3D12Core::ShaderType>(shaderIndex);
-
-		if (hasConstants)
-		{
-			LOGWARNING() << "侦测到未提交的" << D3D12Core::getShaderTypeName(shaderType)
-						 << "常量设置，已丢弃";
-		}
-
-		if (hasRootCBV)
-		{
-			LOGWARNING() << "侦测到未提交的" << D3D12Core::getShaderTypeName(shaderType)
-						 << "根常量缓冲设置，已丢弃";
-		}
-#endif
-
-		shaderState.pendingRootCBV.kind = PendingRootCBV::Kind::NONE;
-
-		shaderState.constants.clear();
-
-		shaderState.descriptors.clear();
-
-		return true;
-	}
-
 	bool GraphicsContext::discardPendingShaderStates()
 	{
 		bool discarded = false;
 
 		for (uint32_t i = 0; i < static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT); i++)
 		{
-			if (discardPendingShaderState(i))
+			if (discardPendingShaderState<false>(i))
 			{
 				discarded = true;
 			}
@@ -1049,6 +1074,23 @@ namespace Gear::Core
 		discardPendingComputePipelineState();
 
 		discardPendingDrawStates();
+	}
+
+	void GraphicsContext::discardInvalidGraphicsShaderStates()
+	{
+		discardPendingShaderState<true>(static_cast<uint32_t>(D3D12Core::ShaderType::VERTEX));
+
+		discardPendingShaderState<true>(static_cast<uint32_t>(D3D12Core::ShaderType::HULL));
+
+		discardPendingShaderState<true>(static_cast<uint32_t>(D3D12Core::ShaderType::DOMAIN));
+
+		discardPendingShaderState<true>(static_cast<uint32_t>(D3D12Core::ShaderType::GEOMETRY));
+
+		discardPendingShaderState<true>(static_cast<uint32_t>(D3D12Core::ShaderType::PIXEL));
+
+		discardPendingShaderState<true>(static_cast<uint32_t>(D3D12Core::ShaderType::AMPLIFICATION));
+
+		discardPendingShaderState<true>(static_cast<uint32_t>(D3D12Core::ShaderType::MESH));
 	}
 
 	void GraphicsContext::resetPendingWindowStates()
@@ -1197,7 +1239,7 @@ namespace Gear::Core
 	{
 		discardPendingComputePipelineState();
 
-		discardPendingShaderState(static_cast<uint32_t>(D3D12Core::ShaderType::COMPUTE));
+		discardPendingShaderState<false>(static_cast<uint32_t>(D3D12Core::ShaderType::COMPUTE));
 
 		if (pendingGraphicsState)
 		{
@@ -1208,6 +1250,8 @@ namespace Gear::Core
 			pushGraphicsCommand(command);
 
 			pendingGraphicsState = nullptr;
+
+			lastPipelineStateType = LastPipelineStateType::GRAPHICS;
 		}
 
 		flushPendingRenderTargets();
@@ -1265,7 +1309,7 @@ namespace Gear::Core
 		{
 			if (i != computeIndex)
 			{
-				discardPendingShaderState(i);
+				discardPendingShaderState<false>(i);
 			}
 		}
 
@@ -1280,6 +1324,8 @@ namespace Gear::Core
 			pushGraphicsCommand(command);
 
 			pendingComputeState = nullptr;
+
+			lastPipelineStateType = LastPipelineStateType::COMPUTE;
 		}
 
 		flushShaderConstants<D3D12Core::ShaderType::COMPUTE>();

@@ -445,7 +445,7 @@ namespace Gear::Core
 
 		D3D12Resource::BufferPtr buffer = createBuffer(data, size, alignedSize, D3D12_RESOURCE_FLAG_NONE);
 
-		context->pushGraphicsCommand(
+		context->pushCustomGraphicsCommand(
 			makeLambdaCommand([buffer = buffer.get()](GraphicsCommandExecuter& executer)
 		{
 			D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();
@@ -537,7 +537,7 @@ namespace Gear::Core
 				finalState |= D3D12_RESOURCE_STATE_INDEX_BUFFER;
 			}
 
-			context->pushGraphicsCommand(
+			context->pushCustomGraphicsCommand(
 				makeLambdaCommand([buffer = buffer.get(), finalState](GraphicsCommandExecuter& executer)
 			{
 				D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();
@@ -611,7 +611,7 @@ namespace Gear::Core
 				finalState |= D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
 			}
 
-			context->pushGraphicsCommand(
+			context->pushCustomGraphicsCommand(
 				makeLambdaCommand([buffer = buffer.get(), finalState](GraphicsCommandExecuter& executer)
 			{
 				D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();
@@ -684,7 +684,7 @@ namespace Gear::Core
 				finalState |= D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
 			}
 
-			context->pushGraphicsCommand(
+			context->pushCustomGraphicsCommand(
 				makeLambdaCommand([buffer = buffer.get(), finalState](GraphicsCommandExecuter& executer)
 			{
 				D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();
@@ -800,7 +800,7 @@ namespace Gear::Core
 
 		if (!stateTracking)
 		{
-			context->pushGraphicsCommand(
+			context->pushCustomGraphicsCommand(
 				makeLambdaCommand([texture = texture.get()](GraphicsCommandExecuter& executer)
 			{
 				D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();
@@ -866,7 +866,7 @@ namespace Gear::Core
 
 		if (!stateTracking)
 		{
-			context->pushGraphicsCommand(
+			context->pushCustomGraphicsCommand(
 				makeLambdaCommand([texture = texture.get()](GraphicsCommandExecuter& executer)
 			{
 				D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();
@@ -1105,7 +1105,7 @@ namespace Gear::Core
 		D3D12Resource::Texture* srcTexture = cubeMap->getTexture();
 
 		//立方体贴图的内容依赖前面两个effect的输出，所以拷贝必须等到命令真正执行时再做
-		context->pushGraphicsCommand(makeLambdaCommand(
+		context->pushCustomGraphicsCommand(makeLambdaCommand(
 			[dstTexture = dstTexture.get(), srcTexture, stateTracking](GraphicsCommandExecuter& executer)
 		{
 			D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();
@@ -1215,7 +1215,7 @@ namespace Gear::Core
 		                                                                          resFlags);
 
 		//立方体贴图的内容依赖源纹理，所以拷贝必须等到命令真正执行时再做
-		context->pushGraphicsCommand(makeLambdaCommand(
+		context->pushCustomGraphicsCommand(makeLambdaCommand(
 			[dstTexture = dstTexture.get(), srcTextures, stateTracking](GraphicsCommandExecuter& executer)
 		{
 			D3D12Core::GraphicsCommandList* const commandList = executer.getCommandList();

@@ -85,7 +85,7 @@ namespace Gear::Effect
 
 	RenderTextureView* HBAOPlusEffect::process(DepthTextureView& depthTexture, RenderTextureView& gNormal)
 	{
-		context->pushGraphicsCommand(
+		context->pushCustomGraphicsCommand(
 			makeLambdaCommand([&depthTexture,
 		                       &gNormal,
 		                       outputTexture = this->outputTexture.get(),

@@ -193,8 +193,8 @@ namespace Gear::Core
 		};
 
 		//记录每个根参数最近一次设置的值，用于避免重复调用图形API
-		using RootParameterCache = Utils::BitmaskArray<D3D12_GPU_VIRTUAL_ADDRESS,
-		                                               D3D12Core::RootSignature::maxDWORD>;
+		using RootParameterCache =
+			Utils::BitmaskArray<D3D12_GPU_VIRTUAL_ADDRESS, D3D12Core::RootSignature::maxDWORD>;
 
 		void resetPipelineState();
 
@@ -304,6 +304,7 @@ namespace Gear::Core
 		bool checkShaderRootParameterState(const D3D12Core::ShaderType shaderType) const;
 
 		//返回是否可以提交本次根常量写入，根参数缺失或写入越界时返回 false
+		template<bool IsDescriptorWrite>
 		bool constantsWriteCheck(const D3D12Core::ShaderType shaderType,
 		                         const uint32_t numWrite,
 		                         const uint32_t offset) const;
@@ -352,15 +353,6 @@ namespace Gear::Core
 		void insertUAVBarriers();
 
 		void flushBindingInfos();
-
-		//记录最近一次提交的视口和剪刀矩形，用于避免重复调用图形API
-		std::vector<D3D12_VIEWPORT> activeViewports;
-
-		std::vector<D3D12_RECT> activeScissorRects;
-
-		bool activeViewportsValid = false;
-
-		bool activeScissorRectsValid = false;
 
 		D3D12Core::GraphicsCommandListPtr commandList;
 
@@ -427,6 +419,16 @@ namespace Gear::Core
 		DXGI_FORMAT cachedDepthStencilFormat;
 
 		D3D12_PRIMITIVE_TOPOLOGY_TYPE cachedPrimitiveTopologyType;
+
+		//记录最近一次提交的视口和剪刀矩形在缓存中的位置，用于避免重复调用图形API
+		//ptrOffset 为 UINT64_MAX 表示当前没有有效的记录
+		uint64_t cachedViewportsPtrOffset;
+
+		uint32_t cachedNumViewports;
+
+		uint64_t cachedScissorRectsPtrOffset;
+
+		uint32_t cachedNumScissorRects;
 
 		bool switchGraphicsPipelineState;
 
@@ -501,34 +503,31 @@ namespace Gear::Core
 
 		//以下成员用于描述当前的着色器资源布局
 
-		using RootConstantResourceArray =
-			Utils::BitmaskArray<Resource::ShaderResourceDesc::TransitionDesc,
-			                    D3D12Core::RootSignature::maxPerShaderConstants,
-			                    1>;
+		using RootConstantResourceArray = Utils::BitmaskArray<Resource::ShaderResourceDesc::TransitionDesc,
+		                                                      D3D12Core::RootSignature::maxPerShaderConstants,
+		                                                      1>;
 
 		static constexpr size_t rootConstantUAVSubsetIndex = 0u;
 
 		//根常量可以被用来提供资源，子集位图表示UAV资源
-		std::array<RootConstantResourceArray,
-		           static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)>
-			rootConstantResources{
-				RootConstantResourceArray{ TOSTRING(rootConstantResources[VERTEX]) },
-				RootConstantResourceArray{ TOSTRING(rootConstantResources[HULL]) },
-				RootConstantResourceArray{ TOSTRING(rootConstantResources[DOMAIN]) },
-				RootConstantResourceArray{ TOSTRING(rootConstantResources[GEOMETRY]) },
-				RootConstantResourceArray{ TOSTRING(rootConstantResources[PIXEL]) },
-				RootConstantResourceArray{ TOSTRING(rootConstantResources[COMPUTE]) },
-				RootConstantResourceArray{ TOSTRING(rootConstantResources[AMPLIFICATION]) },
-				RootConstantResourceArray{ TOSTRING(rootConstantResources[MESH]) }
-			};
+		std::array<RootConstantResourceArray, static_cast<uint32_t>(D3D12Core::ShaderType::TYPECOUNT)>
+			rootConstantResources{ RootConstantResourceArray{ TOSTRING(rootConstantResources[VERTEX]) },
+			                       RootConstantResourceArray{ TOSTRING(rootConstantResources[HULL]) },
+			                       RootConstantResourceArray{ TOSTRING(rootConstantResources[DOMAIN]) },
+			                       RootConstantResourceArray{ TOSTRING(rootConstantResources[GEOMETRY]) },
+			                       RootConstantResourceArray{ TOSTRING(rootConstantResources[PIXEL]) },
+			                       RootConstantResourceArray{ TOSTRING(rootConstantResources[COMPUTE]) },
+			                       RootConstantResourceArray{
+									   TOSTRING(rootConstantResources[AMPLIFICATION]) },
+			                       RootConstantResourceArray{ TOSTRING(rootConstantResources[MESH]) } };
 
 		//根常量缓冲可以被用来提供资源
 		Utils::BitmaskArray<Resource::IndexTableDesc::TransitionDesc,
 		                    static_cast<size_t>(D3D12Core::ShaderType::TYPECOUNT)>
 			rootConstantBufferResources{ TOSTRING(rootConstantBufferResources) };
 
-		Utils::BitmaskArray<Resource::IndexBufferDesc::TransitionDesc, 1>
-			indexBufferResource{ TOSTRING(indexBufferResource) };
+		Utils::BitmaskArray<Resource::IndexBufferDesc::TransitionDesc, 1> indexBufferResource{ TOSTRING(
+			indexBufferResource) };
 
 		Utils::BitmaskArray<Resource::VertexBufferDesc::TransitionDesc,
 		                    D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT>
@@ -538,13 +537,12 @@ namespace Gear::Core
 		                    D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
 			renderTargetResources{ TOSTRING(renderTargetResources) };
 
-		Utils::BitmaskArray<Resource::DepthStencilDesc::TransitionDesc, 1>
-			depthStencilResource{ TOSTRING(depthStencilResource) };
+		Utils::BitmaskArray<Resource::DepthStencilDesc::TransitionDesc, 1> depthStencilResource{ TOSTRING(
+			depthStencilResource) };
 	};
 
 	template<bool IsConstantBuffer>
-	bool GraphicsCommandExecuter::checkShaderRootParameterState(
-		const D3D12Core::ShaderType shaderType) const
+	bool GraphicsCommandExecuter::checkShaderRootParameterState(const D3D12Core::ShaderType shaderType) const
 	{
 		const bool isComputeStage = shaderType == D3D12Core::ShaderType::COMPUTE;
 
@@ -563,26 +561,26 @@ namespace Gear::Core
 			{
 				if (graphicsState != nullptr)
 				{
-					LOGWARNING() << "侦测到当前使用的是图形管线状态，计算根签名未绑定，不能设置"
-								 << shaderName << "的" << parameterName << "，已跳过本次设置";
+					LOGWARNING() << "侦测到当前使用的是图形管线状态，不能设置" << shaderName
+								 << "的" << parameterName << "，已跳过本次设置";
 				}
 				else
 				{
-					LOGWARNING() << "侦测到计算根签名未绑定，不能设置"
-								 << shaderName << "的" << parameterName << "，已跳过本次设置";
+					LOGWARNING() << "侦测到计算根签名未绑定，不能设置" << shaderName << "的" << parameterName
+								 << "，已跳过本次设置";
 				}
 			}
 			else
 			{
 				if (computeState != nullptr)
 				{
-					LOGWARNING() << "侦测到当前使用的是计算管线状态，图形根签名未绑定，不能设置"
-								 << shaderName << "的" << parameterName << "，已跳过本次设置";
+					LOGWARNING() << "侦测到当前使用的是计算管线状态，不能设置" << shaderName
+								 << "的" << parameterName << "，已跳过本次设置";
 				}
 				else
 				{
-					LOGWARNING() << "侦测到图形根签名未绑定，不能设置"
-								 << shaderName << "的" << parameterName << "，已跳过本次设置";
+					LOGWARNING() << "侦测到图形根签名未绑定，不能设置" << shaderName << "的" << parameterName
+								 << "，已跳过本次设置";
 				}
 			}
 #endif
@@ -594,15 +592,70 @@ namespace Gear::Core
 #ifdef _DEBUG
 			if (isComputeStage)
 			{
-				LOGWARNING() << "侦测到计算根签名未绑定，不能设置"
-							 << D3D12Core::getShaderTypeName(shaderType) << "的"
-							 << (IsConstantBuffer ? "根常量缓冲" : "根常量") << "，已跳过本次设置";
+				LOGWARNING() << "侦测到计算根签名未绑定，不能设置" << D3D12Core::getShaderTypeName(shaderType)
+							 << "的" << (IsConstantBuffer ? "根常量缓冲" : "根常量") << "，已跳过本次设置";
 			}
 			else
 			{
-				LOGWARNING() << "侦测到图形根签名未绑定，不能设置"
-							 << D3D12Core::getShaderTypeName(shaderType) << "的"
-							 << (IsConstantBuffer ? "根常量缓冲" : "根常量") << "，已跳过本次设置";
+				LOGWARNING() << "侦测到图形根签名未绑定，不能设置" << D3D12Core::getShaderTypeName(shaderType)
+							 << "的" << (IsConstantBuffer ? "根常量缓冲" : "根常量") << "，已跳过本次设置";
+			}
+#endif
+			return false;
+		}
+
+		return true;
+	}
+
+	template<bool IsDescriptorWrite>
+	bool GraphicsCommandExecuter::constantsWriteCheck(const D3D12Core::ShaderType shaderType,
+	                                                  const uint32_t numWrite,
+	                                                  const uint32_t offset) const
+	{
+		if (!checkShaderRootParameterState<false>(shaderType))
+		{
+			return false;
+		}
+
+		const D3D12Core::RootSignature* const rootSignature =
+			shaderType == D3D12Core::ShaderType::COMPUTE ? getComputeRootSignature() :
+			                                               getGraphicsRootSignature();
+
+		if (!rootSignature->hasShaderRootParameters(shaderType))
+		{
+#ifdef _DEBUG
+			if constexpr (IsDescriptorWrite)
+			{
+				LOGWARNING() << "侦测到当前根签名没有为" << D3D12Core::getShaderTypeName(shaderType)
+							 << "分配根常量描述符槽位，已跳过本次描述符登记";
+			}
+			else
+			{
+				LOGWARNING() << "侦测到当前根签名没有为" << D3D12Core::getShaderTypeName(shaderType)
+							 << "分配根常量参数，已跳过本次根常量设置";
+			}
+#endif
+			return false;
+		}
+
+		const uint32_t numShaderConstants = rootSignature->getNumShaderConstants(shaderType);
+
+		if (numWrite > numShaderConstants || offset > numShaderConstants - numWrite)
+		{
+#ifdef _DEBUG
+			const uint64_t end = static_cast<uint64_t>(offset) + numWrite - 1u;
+
+			if constexpr (IsDescriptorWrite)
+			{
+				LOGWARNING() << "侦测到" << D3D12Core::getShaderTypeName(shaderType) << "的描述符槽位区间["
+							 << offset << ", " << end << "]超出当前根签名分配的根常量槽位上限"
+							 << numShaderConstants << "，已跳过本次描述符登记";
+			}
+			else
+			{
+				LOGWARNING() << "侦测到" << D3D12Core::getShaderTypeName(shaderType) << "的根常量写入区间["
+							 << offset << ", " << end << "]超出当前根签名分配的上限" << numShaderConstants
+							 << "，已跳过本次根常量设置";
 			}
 #endif
 			return false;
@@ -617,7 +670,7 @@ namespace Gear::Core
 	                                                 const uint32_t constantWriteOffset,
 	                                                 const uint32_t resetFlags)
 	{
-		if (!constantsWriteCheck(ShaderType, numConstantValues, constantWriteOffset))
+		if (!constantsWriteCheck<false>(ShaderType, numConstantValues, constantWriteOffset))
 		{
 			return;
 		}
@@ -661,7 +714,7 @@ namespace Gear::Core
 	                                                 const uint32_t descCount,
 	                                                 const uint32_t descWriteOffset)
 	{
-		if (!constantsWriteCheck(ShaderType, descCount, descWriteOffset))
+		if (!constantsWriteCheck<true>(ShaderType, descCount, descWriteOffset))
 		{
 			return;
 		}
@@ -670,9 +723,8 @@ namespace Gear::Core
 
 		for (uint32_t i = 0; i < descCount; i++)
 		{
-			bindRootConstantSlot(ShaderType,
-			                     descWriteOffset + i,
-			                     shaderResourceDescs[shaderIndex][descPtrOffset + i]);
+			bindRootConstantSlot(
+				ShaderType, descWriteOffset + i, shaderResourceDescs[shaderIndex][descPtrOffset + i]);
 		}
 	}
 
@@ -686,9 +738,9 @@ namespace Gear::Core
 			return;
 		}
 
-		const D3D12Core::RootSignature* const rootSignature =
-			ShaderType == D3D12Core::ShaderType::COMPUTE ? getComputeRootSignature() :
-			                                               getGraphicsRootSignature();
+		const D3D12Core::RootSignature* const rootSignature = ShaderType == D3D12Core::ShaderType::COMPUTE ?
+		                                                          getComputeRootSignature() :
+		                                                          getGraphicsRootSignature();
 
 		if (!rootSignature->hasShaderRootParameters(ShaderType))
 		{
@@ -720,8 +772,7 @@ namespace Gear::Core
 			bindRootConstantBuffer(ShaderType, constantBuffer);
 		}
 
-		const uint32_t rootParameterIndex =
-			rootSignature->getLocalConstantBufferParameterIndex(ShaderType);
+		const uint32_t rootParameterIndex = rootSignature->getLocalConstantBufferParameterIndex(ShaderType);
 
 		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
@@ -743,9 +794,9 @@ namespace Gear::Core
 			return;
 		}
 
-		const D3D12Core::RootSignature* const rootSignature =
-			ShaderType == D3D12Core::ShaderType::COMPUTE ? getComputeRootSignature() :
-			                                               getGraphicsRootSignature();
+		const D3D12Core::RootSignature* const rootSignature = ShaderType == D3D12Core::ShaderType::COMPUTE ?
+		                                                          getComputeRootSignature() :
+		                                                          getGraphicsRootSignature();
 
 		if (!rootSignature->hasShaderRootParameters(ShaderType))
 		{
@@ -775,8 +826,7 @@ namespace Gear::Core
 			bindRootConstantBuffer(ShaderType, indexTable);
 		}
 
-		const uint32_t rootParameterIndex =
-			rootSignature->getLocalConstantBufferParameterIndex(ShaderType);
+		const uint32_t rootParameterIndex = rootSignature->getLocalConstantBufferParameterIndex(ShaderType);
 
 		if constexpr (ShaderType == D3D12Core::ShaderType::COMPUTE)
 		{
