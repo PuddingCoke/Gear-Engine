@@ -133,8 +133,10 @@ namespace Gear::Core
 		//推迟到draw call或dispatch call清理无序访问视图
 		void clearUnorderedAccess(const ClearUnorderedAccessDesc& desc);
 
+		//打开命令列表并准备一帧录制；上一帧 end() 已重置追踪状态
 		void begin();
 
+		//重置本帧追踪状态，并完成帧尾残留的延迟清理请求
 		void end();
 
 		//用于第三方API直接操作命令列表后的状态重置

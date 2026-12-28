@@ -925,6 +925,10 @@ namespace Gear::Core
 	{
 		discardPendingPassStates();
 
+		//帧尾若仍有未消费的延迟清理请求（最后一次 draw/dispatch 之后调用的 clear*），
+		//将其转成清理命令追加到图形命令末尾，由 GraphicsCommandExecuter::end() 完成清理
+		flushPendingClears();
+
 		// 处理默认索引表更新
 		if (indexTableUpdateList.size())
 		{

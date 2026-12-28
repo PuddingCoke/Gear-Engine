@@ -57,9 +57,9 @@ namespace Gear::Core
 	/// 大多数 set* 方法只是把状态记录为“待提交”，会在下一次合法 draw/dispatch（或清屏命令）时才会生成实际命令并执行：
 	/// - 图形状态（渲染目标、顶点/索引缓冲、拓扑、视口、剪刀矩形、图形着色器常量等）在下一个合法 draw()/drawIndexed() 时提交；
 	/// - 计算状态（计算着色器常量与根常量缓冲）在下一个合法 dispatch*() 时提交；
-	/// - clearRenderTarget/clearDepthStencil/clearUnorderedAccess 会在下一个合法 draw/dispatch 前提交；
+	/// - clearRenderTarget/clearDepthStencil/clearUnorderedAccess 会在下一个合法 draw/dispatch 前提交；若直到帧尾都没有后续 draw/dispatch，则会在 end() 中提交并执行；
 	/// - clearDefRenderTarget 以及 pushCustomGraphicsCommand 会立即入队，按入队顺序在 end() 中执行。
-	/// 同一批次内重复设置同一状态通常是“后写覆盖先写”，Debug 下会对部分操作输出警告；未被任何合法 draw/dispatch 提交的 pending 状态会在 end()/begin() 时被丢弃。
+	/// 同一批次内重复设置同一状态通常是“后写覆盖先写”，Debug 下会对部分操作输出警告；未被任何合法 draw/dispatch 提交的 pending 渲染状态会在 end()/begin() 时被丢弃，但延迟清理请求会在帧尾 end() 中执行。
 	/// 每个 PASS 必须先调用 setPipelineState()，再设置该 PASS 的着色器常量/根常量缓冲/描述符等状态；否则这些设置可能被 setPipelineState() 丢弃。
 	/// 注意：禁止将 UAV 用于只读用途，否则引擎会插入不必要的 UAV 屏障
 	/// </summary>
@@ -259,8 +259,8 @@ namespace Gear::Core
 		void clearDefRenderTarget(const float clearValue[4]);
 
 		//请求清理一个渲染目标视图，延迟到下一个合法 draw()/drawIndexed()/dispatch*() 前执行
-		//调用顺序：在 begin()/end() 之间调用即可；实际会在 end() 中、对应 draw/dispatch 之前执行；若同一批次重复请求清理同一资源，后写覆盖先写（Debug 警告）
-		//异常/冲突：若资源同时被用作深度模板或 UAV，该清理请求会被丢弃（Debug 警告）；若直到下一次 begin() 都没有 draw/dispatch 消费，会被丢弃并警告
+		//调用顺序：在 begin()/end() 之间调用即可；实际会在 end() 中、对应 draw/dispatch 之前执行；若帧内没有后续 draw/dispatch，则在 end() 帧尾执行；若同一批次重复请求清理同一资源，后写覆盖先写（Debug 警告）
+		//异常/冲突：若资源同时被用作深度模板或 UAV，该清理请求会被丢弃（Debug 警告）
 		void clearRenderTarget(const Resource::RenderTargetDesc& desc, const float clearValue[4]);
 
 		//请求清理一个深度模板视图，延迟到下一个合法 draw()/drawIndexed()/dispatch*() 前执行
@@ -271,7 +271,7 @@ namespace Gear::Core
 		                       const uint8_t stencil);
 
 		//请求清理一个无序访问视图（浮点值），延迟到下一个合法 draw()/drawIndexed()/dispatch*() 前执行
-		//调用顺序与重复/覆盖规则同 clearRenderTarget；若资源同时被用作 RTV/DSV 会被丢弃（Debug 警告）；未消费时在下一次 begin() 丢弃并警告
+		//调用顺序与重复/覆盖规则同 clearRenderTarget；若资源同时被用作 RTV/DSV 会被丢弃（Debug 警告）；若帧内没有后续 draw/dispatch，则在 end() 帧尾执行
 		void clearUnorderedAccess(const Resource::UnorderedAccessDesc& desc, const float values[4]);
 
 		//请求清理一个无序访问视图（无符号整数值），延迟到下一个合法 draw()/drawIndexed()/dispatch*() 前执行
@@ -407,7 +407,7 @@ namespace Gear::Core
 		void begin();
 
 		//结束一帧录制，由 RenderTask/RenderThread 自动调用
-		//行为：丢弃仍未提交的管线/着色器/渲染状态；先处理动态索引表自动更新，再按顺序执行所有上传堆拷贝命令，最后按入队顺序执行图形命令并关闭录制
+		//行为：丢弃仍未提交的管线/着色器/渲染状态；把帧尾残留的延迟清理请求转成清理命令追加到图形命令末尾；先处理动态索引表自动更新，再按顺序执行所有上传堆拷贝命令，最后按入队顺序执行图形命令
 		//调用顺序：必须在所有 draw/dispatch 与 set* 调用之后调用；end() 之后到下一次 begin() 之前不要继续录制命令
 		void end();
 

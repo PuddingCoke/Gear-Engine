@@ -736,8 +736,6 @@ namespace Gear::Core
 
 		unorderedAccessClearsNeedTempState.clear();
 
-		resetTrackedStates();
-
 		renderTargetHandles.clear();
 
 		renderTargetFormats.clear();
@@ -762,6 +760,32 @@ namespace Gear::Core
 
 	void GraphicsCommandExecuter::end()
 	{
+		//帧结束时先重置所有追踪状态，使帧尾残留的清理请求都以
+		//currentUsage == NONE 且 targetUsage == NONE 进入清理路径
+		resetTrackedStates();
+
+		if (!pendingRenderTargetClears.empty() || !pendingDepthClears.empty() ||
+		    !pendingUnorderedAccessClears.empty())
+		{
+			//帧尾没有后续 draw/dispatch，走独立的 clear-only 路径：
+			//所有资源 usage 均为 NONE，filterPendingClears 会为各清理设置好目标资源状态
+			//并放入 afterBarrier 列表，随后统一插入屏障并执行清理。
+			filterPendingClears();
+
+#ifdef _DEBUG
+			if (!renderTargetClearsNeedTempState.empty() ||
+			    !depthStencilClearsNeedTempState.empty() ||
+			    !unorderedAccessClearsNeedTempState.empty())
+			{
+				LOGWARNING() << "侦测到帧尾清理请求需要临时状态清理，可能资源绑定状态未被正确重置，"
+				                "这些清理请求将被跳过";
+			}
+#endif
+
+			commandList->flushResourceBarriers();
+
+			executePendingClears();
+		}
 	}
 
 	void GraphicsCommandExecuter::resetTrackedStates()
@@ -1270,27 +1294,34 @@ namespace Gear::Core
 			const ShaderBindingInfo::Usage targetUsage = bindingInfo.getTargetUsage();
 
 			if (currentUsage == ShaderBindingInfo::Usage::DSV ||
-			    targetUsage == ShaderBindingInfo::Usage::DSV ||
-			    currentUsage == ShaderBindingInfo::Usage::UAV ||
-			    targetUsage == ShaderBindingInfo::Usage::UAV)
+			    currentUsage == ShaderBindingInfo::Usage::UAV)
 			{
 #ifdef _DEBUG
-				LOGWARNING() << "侦测到渲染目标正被用作深度模板缓冲或无序访问视图，已丢弃该清理请求";
+				LOGWARNING() << "侦测到渲染目标当前正被用作深度模板缓冲或无序访问视图，已丢弃该清理请求";
 #endif
 				continue;
 			}
 
-			if (currentUsage == ShaderBindingInfo::Usage::RTV ||
-			    targetUsage == ShaderBindingInfo::Usage::RTV)
+			if (targetUsage == ShaderBindingInfo::Usage::RTV)
 			{
 				renderTargetClearsAfterBarrier.push_back(clear);
 			}
-			else if (currentUsage == ShaderBindingInfo::Usage::NONE &&
-			         targetUsage == ShaderBindingInfo::Usage::NONE)
+			else if (targetUsage == ShaderBindingInfo::Usage::NONE)
 			{
-				setResourceState(transitionDesc);
+				if (currentUsage == ShaderBindingInfo::Usage::RTV)
+				{
+					renderTargetClearsAfterBarrier.push_back(clear);
+				}
+				else if (currentUsage == ShaderBindingInfo::Usage::NONE)
+				{
+					setResourceState(transitionDesc);
 
-				renderTargetClearsAfterBarrier.push_back(clear);
+					renderTargetClearsAfterBarrier.push_back(clear);
+				}
+				else
+				{
+					renderTargetClearsNeedTempState.push_back(clear);
+				}
 			}
 			else
 			{
@@ -1316,27 +1347,34 @@ namespace Gear::Core
 			const ShaderBindingInfo::Usage targetUsage = bindingInfo.getTargetUsage();
 
 			if (currentUsage == ShaderBindingInfo::Usage::RTV ||
-			    targetUsage == ShaderBindingInfo::Usage::RTV ||
-			    currentUsage == ShaderBindingInfo::Usage::UAV ||
-			    targetUsage == ShaderBindingInfo::Usage::UAV)
+			    currentUsage == ShaderBindingInfo::Usage::UAV)
 			{
 #ifdef _DEBUG
-				LOGWARNING() << "侦测到深度模板缓冲正被用作渲染目标或无序访问视图，已丢弃该清理请求";
+				LOGWARNING() << "侦测到深度模板缓冲当前正被用作渲染目标或无序访问视图，已丢弃该清理请求";
 #endif
 				continue;
 			}
 
-			if (currentUsage == ShaderBindingInfo::Usage::DSV ||
-			    targetUsage == ShaderBindingInfo::Usage::DSV)
+			if (targetUsage == ShaderBindingInfo::Usage::DSV)
 			{
 				depthStencilClearsAfterBarrier.push_back(clear);
 			}
-			else if (currentUsage == ShaderBindingInfo::Usage::NONE &&
-			         targetUsage == ShaderBindingInfo::Usage::NONE)
+			else if (targetUsage == ShaderBindingInfo::Usage::NONE)
 			{
-				setResourceState(transitionDesc);
+				if (currentUsage == ShaderBindingInfo::Usage::DSV)
+				{
+					depthStencilClearsAfterBarrier.push_back(clear);
+				}
+				else if (currentUsage == ShaderBindingInfo::Usage::NONE)
+				{
+					setResourceState(transitionDesc);
 
-				depthStencilClearsAfterBarrier.push_back(clear);
+					depthStencilClearsAfterBarrier.push_back(clear);
+				}
+				else
+				{
+					depthStencilClearsNeedTempState.push_back(clear);
+				}
 			}
 			else
 			{
@@ -1385,9 +1423,7 @@ namespace Gear::Core
 			const ShaderBindingInfo::Usage targetUsage = bindingInfo->getTargetUsage();
 
 			if (currentUsage == ShaderBindingInfo::Usage::RTV ||
-			    targetUsage == ShaderBindingInfo::Usage::RTV ||
-			    currentUsage == ShaderBindingInfo::Usage::DSV ||
-			    targetUsage == ShaderBindingInfo::Usage::DSV)
+			    currentUsage == ShaderBindingInfo::Usage::DSV)
 			{
 #ifdef _DEBUG
 				LOGWARNING() << "侦测到无序访问视图正被用作渲染目标或深度模板缓冲，已丢弃该清理请求";
@@ -1395,6 +1431,26 @@ namespace Gear::Core
 				continue;
 			}
 
+			//ClearUnorderedAccessViewXxx 类似 compute 操作，不保证与后续 Dispatch/Draw 有序：
+			// This behaves like a compute operation in that it isn't ordered with respect to
+			// surrounding work such as Dispatch calls. To ensure ordering, barrier calls must
+			// be issued before and/or after the ClearUnorderedAccessViewXxx call as needed. It
+			// might appear on some drivers that such barriers aren't necessary. But implicit
+			// barriers are not a spec guarantee; so they can't be relied upon. This is in
+			// contrast to ClearDepthStencilView and ClearRenderTargetView which (like DrawXxx
+			// commands), respect command list ordering.
+			//因此只有 currentUsage 和 targetUsage 都为 NONE 才能走 afterBarrier：
+			//此时本批次不会把该资源用于 Dispatch/Draw，先 setResourceState(UAV)，再由
+			//prepare*CallResources 中的 flushResourceBarriers 在 clear 之前插入屏障，
+			//后续使用该资源时还会再生成状态转换屏障。
+			//其他情况必须走 tempState：targetUsage 不为 NONE 时 binding update /
+			//insertUAVBarriers 会在 flushResourceBarriers 之前把资源切换到目标用途，
+			//若 clear 放到 afterBarrier，要么执行时资源已不是 UAV 状态，要么（targetUsage 为
+			//UAV 时）clear 之后、Dispatch/Draw 之前没有屏障。tempState 中 clear 发生在
+			//binding update 和 insertUAVBarriers 之前，随后 prepare*CallResources 中的
+			//flushResourceBarriers 会生成 clear 之后的 UAV barrier。
+			//targetUsage 为 RTV/DSV 时也走 tempState，clear 后由 binding update 切换到目标
+			//用途并生成 clear 之后的屏障。
 			if (currentUsage == ShaderBindingInfo::Usage::NONE &&
 			    targetUsage == ShaderBindingInfo::Usage::NONE)
 			{
@@ -1426,7 +1482,9 @@ namespace Gear::Core
 			ShaderBindingInfo& bindingInfo =
 				transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
 
-			if (bindingInfo.markDirty())
+			//targetUsage不为NONE时，后续的绑定更新/insertUAVBarriers会负责恢复状态，不需要再通过dirty列表恢复
+			if (bindingInfo.getTargetUsage() == ShaderBindingInfo::Usage::NONE &&
+			    bindingInfo.markDirty())
 			{
 				pushToDirtyList(
 					TextureBindingInfo{ transitionDesc.texture, transitionDesc.mipSlice, &bindingInfo });
@@ -1442,7 +1500,9 @@ namespace Gear::Core
 			ShaderBindingInfo& bindingInfo =
 				transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
 
-			if (bindingInfo.markDirty())
+			//targetUsage不为NONE时，后续的绑定更新/insertUAVBarriers会负责恢复状态，不需要再通过dirty列表恢复
+			if (bindingInfo.getTargetUsage() == ShaderBindingInfo::Usage::NONE &&
+			    bindingInfo.markDirty())
 			{
 				pushToDirtyList(
 					TextureBindingInfo{ transitionDesc.texture, transitionDesc.mipSlice, &bindingInfo });
@@ -1451,6 +1511,14 @@ namespace Gear::Core
 			setResourceState(transitionDesc);
 		}
 
+		//这里只处理 tempState 清理：先切到 UAV 并 flushResourceBarriers，保证 clear 之前的屏障。
+		//ClearUnorderedAccessViewXxx 不保证与后续 Dispatch/Draw 有序，clear 之后的屏障由
+		//以下机制生成：
+		// - targetUsage 不为 NONE：后续 binding update / insertUAVBarriers 会把资源切到目标用途，
+		//   并在 prepare*CallResources 的 flushResourceBarriers 中生成屏障；
+		// - targetUsage 为 NONE 且 currentUsage 为 UAV：资源本来就在 UAV 状态，不需要恢复；
+		// - targetUsage 为 NONE 且 currentUsage 为其他用途：由 dirty 恢复原用途，同时生成屏障。
+		//因此只有 targetUsage 为 NONE 且 currentUsage 为其他用途时才需要 markDirty。
 		for (const ClearUnorderedAccessDesc& clear : unorderedAccessClearsNeedTempState)
 		{
 			const Resource::UnorderedAccessDesc::TransitionDesc& transitionDesc =
@@ -1464,7 +1532,10 @@ namespace Gear::Core
 				{
 					ShaderBindingInfo& bindingInfo = buffer->getBindingInfo();
 
-					if (bindingInfo.markDirty())
+					if (bindingInfo.getTargetUsage() == ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV &&
+					    bindingInfo.markDirty())
 					{
 						pushToDirtyList(BufferBindingInfo{ buffer, &bindingInfo });
 					}
@@ -1480,7 +1551,10 @@ namespace Gear::Core
 
 					ShaderBindingInfo& bindingInfo = texture->getMipBindingInfo(mipSlice);
 
-					if (bindingInfo.markDirty())
+					if (bindingInfo.getTargetUsage() == ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::NONE &&
+					    bindingInfo.getCurrentUsage() != ShaderBindingInfo::Usage::UAV &&
+					    bindingInfo.markDirty())
 					{
 						pushToDirtyList(TextureBindingInfo{ texture, mipSlice, &bindingInfo });
 					}
@@ -1546,6 +1620,10 @@ namespace Gear::Core
 
 		depthStencilClearsAfterBarrier.clear();
 
+		//这里的 UAV 清理只可能是 filterPendingClears 中 currentUsage 与 targetUsage 都为 NONE
+		//的情况；filterPendingClears 已预先 setResourceState(UAV)，prepare*CallResources 中的
+		//flushResourceBarriers 会在 clear 之前插入屏障，而本批次不会再把资源用于 Dispatch/Draw。
+		//ClearUnorderedAccessViewXxx 不保证与后续工作有序，后续使用该资源时会再生成屏障。
 		for (const ClearUnorderedAccessDesc& clear : unorderedAccessClearsAfterBarrier)
 		{
 			executeUnorderedAccessClear(clear);
