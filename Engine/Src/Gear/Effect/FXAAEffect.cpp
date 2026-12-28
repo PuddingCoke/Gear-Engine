@@ -14,10 +14,11 @@ namespace Gear::Effect
 	}
 
 	FXAAEffect::FXAAEffect(ResourceManager& refResManager, const uint32_t width, const uint32_t height) :
-		EffectBase(refResManager, width, height, FMT::RGBA16UN),
-		fxaaParam{ 1.0f, 0.75f, 0.166f, 0.0633f },
+		EffectBase(refResManager),
+		outputTexture(ResourceManager::createGraphicsTexture(width, height, FMT::RGBA16UN, 1, 1, false)),
 		colorLumaTexture(
-			ResourceManager::createGraphicsTexture(width, height, FMT::RGBA16UN, 1, 1, false))
+			ResourceManager::createGraphicsTexture(width, height, FMT::RGBA16UN, 1, 1, false)),
+		fxaaParam{ 1.0f, 0.75f, 0.166f, 0.0633f }
 	{
 		colorToColorLumaPS = Shader::create(g_ColorToColorLumaBytes, sizeof(g_ColorToColorLumaBytes));
 
@@ -39,10 +40,8 @@ namespace Gear::Effect
 	{
 		context->setPipelineState(*colorToColorLumaState);
 
-		context->setViewportSimple(width, height);
-
+		context->setViewportSimple(colorLumaTexture->get2Dimension());
 		context->setPrimitiveTopology(TOPOLOGY::TRIANGLELIST);
-
 		context->setRenderTargets({ colorLumaTexture->getRTVMip(0) });
 
 		SETCONSTS({ context->setPSConstants({ inputTexture.getAllSRVIndex() }, co); });
@@ -51,10 +50,8 @@ namespace Gear::Effect
 
 		context->setPipelineState(*fxaaState);
 
-		context->setViewportSimple(width, height);
-
+		context->setViewportSimple(outputTexture->get2Dimension());
 		context->setPrimitiveTopology(TOPOLOGY::TRIANGLELIST);
-
 		context->setRenderTargets({ outputTexture->getRTVMip(0) });
 
 		SETCONSTS({

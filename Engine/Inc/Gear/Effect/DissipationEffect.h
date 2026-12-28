@@ -26,6 +26,9 @@ namespace Gear::Effect
 		//对支持UAV的纹理原地执行衰减
 		void process(RenderTextureView& inOutTexture) const;
 
+		//通过全屏RTV渲染将输入纹理衰减后写入输出纹理
+		void process(RenderTextureView& inputTexture, RenderTextureView& outputTexture) const;
+
 		void imGuiCall() override;
 
 		void imGuiCall(const char* const windowName);
@@ -37,13 +40,14 @@ namespace Gear::Effect
 		struct DissipationParam
 		{
 			float dissipationSpeed;
+			uint32_t numChannels;
 		} dissipationParam;
 
-		ComputeStatePtr dissipationFloatState;
+		ComputeStatePtr dissipationCSState;
 
-		ComputeStatePtr dissipationFloat2State;
+		ShaderPtr dissipationPS;
 
-		ComputeStatePtr dissipationFloat4State;
+		GraphicsStatePtr dissipationPSState;
 	};
 }
 

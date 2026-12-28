@@ -1,10 +1,8 @@
 #include <Gear/Effect/DissipationEffect.h>
 
-#include <CompiledShaders/Dissipation/DissipationFloatCS.h>
+#include <CompiledShaders/Dissipation/DissipationCS.h>
 
-#include <CompiledShaders/Dissipation/DissipationFloat2CS.h>
-
-#include <CompiledShaders/Dissipation/DissipationFloat4CS.h>
+#include <CompiledShaders/Dissipation/DissipationPS.h>
 
 namespace Gear::Effect
 {
@@ -16,17 +14,16 @@ namespace Gear::Effect
 	}
 
 	DissipationEffect::DissipationEffect(ResourceManager& refResManager,
-	                                     const uint32_t width,
-	                                     const uint32_t height) :
-		EffectBase(refResManager, width, height),
-		dissipationParam{ 1.f },
-		dissipationFloatState(PipelineStateBuilder::build(
-			Shader::create(g_DissipationFloatCSBytes, sizeof(g_DissipationFloatCSBytes)))),
-		dissipationFloat2State(PipelineStateBuilder::build(
-			Shader::create(g_DissipationFloat2CSBytes, sizeof(g_DissipationFloat2CSBytes)))),
-		dissipationFloat4State(PipelineStateBuilder::build(
-			Shader::create(g_DissipationFloat4CSBytes, sizeof(g_DissipationFloat4CSBytes))))
+	                                     const uint32_t,
+	                                     const uint32_t) :
+		EffectBase(refResManager), dissipationParam{ 1.f, 4u }
 	{
+		dissipationCSState =
+			PipelineStateBuilder::build(Shader::create(g_DissipationCSBytes, sizeof(g_DissipationCSBytes)));
+
+		dissipationPS = Shader::create(g_DissipationPSBytes, sizeof(g_DissipationPSBytes));
+
+		dissipationPSState = PipelineStateBuilder().setDefaultFullScreenState().setPS(*dissipationPS).build();
 	}
 
 	DissipationEffect::~DissipationEffect()
@@ -35,43 +32,73 @@ namespace Gear::Effect
 
 	void DissipationEffect::process(RenderTextureView& inOutTexture) const
 	{
-		const DXGI_FORMAT format = inOutTexture.getTexture()->getFormat();
+		if (!inOutTexture.hasUAV())
+		{
+			THROWLOG(LOGERROR() << "找不到可用的UAV");
+		}
 
-		ComputeState* state = nullptr;
+		const DXGI_FORMAT uavFormat = inOutTexture.getUAVFormat();
 
-		switch (format)
+		switch (uavFormat)
 		{
 		case FMT::R8UN:
 		case FMT::R16UN:
 		case FMT::R16F:
 		case FMT::R32F:
-			state = dissipationFloatState.get();
-			break;
 		case FMT::RG8UN:
 		case FMT::RG16UN:
 		case FMT::RG16F:
 		case FMT::RG32F:
-			state = dissipationFloat2State.get();
-			break;
 		case FMT::RGBA8UN:
 		case FMT::RGBA16UN:
 		case FMT::RGBA16F:
 		case FMT::RGBA32F:
-			state = dissipationFloat4State.get();
 			break;
 		default:
-			THROWLOG(LOGERROR() << "不支持的纹理格式" << TOSTRING(format));
+			THROWLOG(LOGERROR() << "不支持的纹理格式" << TOSTRING(uavFormat));
 		}
 
-		context->setPipelineState(*state);
+		const uint32_t numChannels = FMT::getNumChannels(uavFormat);
+
+		DissipationParam param = dissipationParam;
+
+		param.numChannels = numChannels;
+
+		context->setPipelineState(*dissipationCSState);
 
 		SETCONSTS({
 			context->setCSConstants({ inOutTexture.getUAVMipIndex(0) }, co);
 
-			context->setCSConstants(dissipationParam, co);
+			context->setCSConstants(param, co);
 		});
 
 		context->dispatchDim(inOutTexture.get3Dimension());
+	}
+
+	void DissipationEffect::process(RenderTextureView& inputTexture, RenderTextureView& outputTexture) const
+	{
+		if (!outputTexture.hasRTV())
+		{
+			THROWLOG(LOGERROR() << "找不到可用的RTV");
+		}
+
+		context->setPipelineState(*dissipationPSState);
+
+		context->setViewportSimple(outputTexture.get2Dimension());
+
+		context->setPrimitiveTopology(TOPOLOGY::TRIANGLELIST);
+
+		context->setRenderTargets({ outputTexture.getRTVMip(0) }, {});
+
+		const float dissipationSpeed = dissipationParam.dissipationSpeed;
+
+		SETCONSTS({
+			context->setPSConstants({ inputTexture.getAllSRVIndex() }, co);
+
+			context->setPSConstants(1, &dissipationSpeed, co);
+		});
+
+		context->drawQuad();
 	}
 
 	void DissipationEffect::imGuiCall()

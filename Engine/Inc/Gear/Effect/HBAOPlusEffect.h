@@ -29,6 +29,8 @@ namespace Gear::Effect
 
 	private:
 
+		RenderTextureViewPtr outputTexture;
+
 		D3D12Core::DescriptorHandlePtr globalResourceHeapHandle;
 
 		D3D12Core::DescriptorHandlePtr rtvHeapHandle;

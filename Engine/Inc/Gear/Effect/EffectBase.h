@@ -33,25 +33,7 @@ namespace Gear::Effect
 
 		void operator=(const EffectBase&) = delete;
 
-		EffectBase(ResourceManager& refResManager,
-		           const uint32_t width,
-		           const uint32_t height);
-
-		EffectBase(ResourceManager& refResManager,
-		           const uint32_t width,
-		           const uint32_t height,
-		           const DXGI_FORMAT rtvFormat);
-
-		EffectBase(ResourceManager& refResManager,
-		           const uint32_t width,
-		           const uint32_t height,
-		           const DXGI_FORMAT resFormat,
-		           const uint32_t arraySize,
-		           const uint32_t mipLevels,
-		           const bool isTextureCube,
-		           const DXGI_FORMAT srvFormat,
-		           const DXGI_FORMAT uavFormat,
-		           const DXGI_FORMAT rtvFormat);
+		explicit EffectBase(ResourceManager& refResManager);
 
 		virtual ~EffectBase();
 
@@ -59,17 +41,11 @@ namespace Gear::Effect
 
 	protected:
 
-		RenderTextureViewPtr outputTexture;
-
 		//引用
 		ResourceManager* const resManager;
 
 		//引用
 		GraphicsContext* const context;
-
-		const uint32_t width;
-
-		const uint32_t height;
 	};
 }
 

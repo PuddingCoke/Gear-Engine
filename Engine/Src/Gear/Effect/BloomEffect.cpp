@@ -28,7 +28,8 @@ namespace Gear::Effect
 	}
 
 	BloomEffect::BloomEffect(ResourceManager& refResManager, const uint32_t width, const uint32_t height) :
-		EffectBase(refResManager, width, height, FMT::RGBA16F),
+		EffectBase(refResManager),
+		outputTexture(ResourceManager::createGraphicsTexture(width, height, FMT::RGBA16F, 1, 1, false)),
 		lensDirtTexture(
 			refResManager.createRenderTextureView(Utils::File::EngineAssetsPath(L"bloom_dirt_mask.png"))),
 		filteredTexture(ResourceManager::createGraphicsTexture(width, height, FMT::RGBA16F, 1, 1, false))
@@ -115,7 +116,7 @@ namespace Gear::Effect
 
 		context->setPrimitiveTopology(TOPOLOGY::TRIANGLELIST);
 
-		context->setViewportSimple(width, height);
+		context->setViewportSimple(filteredTexture->get2Dimension());
 		context->setPipelineState(*bloomFilterState);
 		context->setRenderTargets({ filteredTexture->getRTVMip(0) }, {});
 		SETCONSTS({
@@ -206,7 +207,7 @@ namespace Gear::Effect
 			swapTexture[blurSteps - 2 - i]->swap();
 		}
 
-		context->setViewportSimple(width, height);
+		context->setViewportSimple(outputTexture->get2Dimension());
 		context->setPipelineState(*bloomFinalState);
 		context->setRenderTargets({ outputTexture->getRTVMip(0) }, {});
 		SETCONSTS({

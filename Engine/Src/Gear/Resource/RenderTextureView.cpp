@@ -171,7 +171,7 @@ namespace Gear::Resource
 				}
 			}
 
-			if (uavFormat != FMT::UNKNOWN)
+			if (hasUAV())
 			{
 				D3D12Core::DescriptorHandle* const nonShaderVisibleHandle =
 					createNonShaderVisibleResourceDescriptorHandle(texture->getMipLevels());
@@ -227,7 +227,7 @@ namespace Gear::Resource
 		}
 
 		//创建RTV
-		if (rtvFormat != FMT::UNKNOWN)
+		if (hasRTV())
 		{
 			D3D12Core::DescriptorHandle* const descriptorHandle =
 				createRenderTargetDescriptorHandle(texture->getMipLevels());
@@ -362,6 +362,16 @@ namespace Gear::Resource
 	DXGI_FORMAT RenderTextureView::getUAVFormat() const
 	{
 		return uavFormat;
+	}
+
+	bool RenderTextureView::hasRTV() const
+	{
+		return rtvFormat != FMT::UNKNOWN;
+	}
+
+	bool RenderTextureView::hasUAV() const
+	{
+		return uavFormat != FMT::UNKNOWN;
 	}
 
 	DirectX::XMUINT3 RenderTextureView::get3Dimension(const uint32_t mipSlice) const

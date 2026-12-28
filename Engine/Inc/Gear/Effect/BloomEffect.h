@@ -43,6 +43,8 @@ namespace Gear::Effect
 
 		void updateCurve(const uint32_t index);
 
+		RenderTextureViewPtr outputTexture;
+
 		ShaderPtr bloomFilter;
 
 		GraphicsStatePtr bloomFilterState;

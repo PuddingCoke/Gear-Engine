@@ -16,7 +16,8 @@ namespace Gear::Effect
 	}
 
 	SSREffect::SSREffect(ResourceManager& refResManager, const uint32_t width, const uint32_t height) :
-		EffectBase(refResManager, width, height, outputTextureFormat),
+		EffectBase(refResManager),
+		outputTexture(ResourceManager::createGraphicsTexture(width, height, outputTextureFormat, 1, 1, false)),
 		hiZTexture(
 			ResourceManager::createComputeTexture(width, height, hiZTextureFormat, 1, hiZMiplvel, false))
 	{
@@ -75,7 +76,7 @@ namespace Gear::Effect
 
 		context->setPipelineState(*hiZProcessState);
 
-		context->setViewportSimple(width, height);
+		context->setViewportSimple(outputTexture->get2Dimension());
 
 		context->setPrimitiveTopology(TOPOLOGY::TRIANGLELIST);
 

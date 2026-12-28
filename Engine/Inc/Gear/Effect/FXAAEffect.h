@@ -33,6 +33,8 @@ namespace Gear::Effect
 
 	private:
 
+		RenderTextureViewPtr outputTexture;
+
 		RenderTextureViewPtr colorLumaTexture;
 
 		struct FXAAParam

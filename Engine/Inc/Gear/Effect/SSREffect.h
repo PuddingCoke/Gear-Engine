@@ -30,6 +30,8 @@ namespace Gear::Effect
 
 	private:
 
+		RenderTextureViewPtr outputTexture;
+
 		RenderTextureViewPtr hiZTexture;
 
 		ShaderPtr hiZProcessPS;

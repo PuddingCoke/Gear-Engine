@@ -99,12 +99,20 @@ endif()
 # -----------------------------------------------------------------------------
 # HLSL 着色器编译（全局统一设置，具体规则见 cmake/GearShader.cmake）
 # -----------------------------------------------------------------------------
-# dxc.exe 的位置约定：<Windows Kits>/10/bin/<SDK 版本>/x64/dxc.exe
-#   - 只看 bin：Redist 下的是运行库副本，不参与编译
-#   - 固定 x64：工程只构建 x64
-#   - 多个 SDK 共存时取版本号最大的一个（自然排序，避免 10.0.9 排在 10.0.10 之后）
+# dxc.exe 的查找顺序：
+#   1. 仓库内 Utility/dxc/dxc.exe（便携版，随仓库提供）
+#   2. <Windows Kits>/10/bin/<SDK 版本>/x64/dxc.exe
+#      - 只看 bin：Redist 下的是运行库副本，不参与编译
+#      - 固定 x64：工程只构建 x64
+#      - 多个 SDK 共存时取版本号最大的一个（自然排序，避免 10.0.9 排在 10.0.10 之后）
 # 也可以用 -DGEAR_DXC_EXECUTABLE=<path> 显式指定。
-set(GEAR_DXC_EXECUTABLE "" CACHE FILEPATH "显式指定 dxc.exe；留空则在 Windows Kits 下自动查找")
+set(GEAR_DXC_EXECUTABLE "" CACHE FILEPATH "显式指定 dxc.exe；留空则优先查找 Utility/dxc，再查找 Windows Kits")
+
+if(NOT GEAR_DXC_EXECUTABLE)
+    if(EXISTS "${GEAR_ROOT_DIR}/Utility/dxc/dxc.exe")
+        set(GEAR_DXC_EXECUTABLE "${GEAR_ROOT_DIR}/Utility/dxc/dxc.exe")
+    endif()
+endif()
 
 if(NOT GEAR_DXC_EXECUTABLE)
     # Windows Kits 根目录：优先读注册表（安装路径可能被改过），再退回 ProgramFiles(x86)
@@ -124,7 +132,7 @@ endif()
 
 if(NOT GEAR_DXC_EXECUTABLE)
     message(FATAL_ERROR
-        "未找到 dxc.exe。预期位置：<Windows Kits>/10/bin/<SDK 版本>/x64/dxc.exe\n"
+        "未找到 dxc.exe。预期位置：Utility/dxc/dxc.exe 或 <Windows Kits>/10/bin/<SDK 版本>/x64/dxc.exe\n"
         "请安装 Windows SDK，或通过 -DGEAR_DXC_EXECUTABLE=<path> 显式指定。")
 endif()
 if(NOT EXISTS "${GEAR_DXC_EXECUTABLE}")

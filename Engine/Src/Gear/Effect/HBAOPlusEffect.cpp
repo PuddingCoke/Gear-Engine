@@ -18,7 +18,9 @@ namespace Gear::Effect
 	HBAOPlusEffect::HBAOPlusEffect(ResourceManager& refResManager,
 	                               const uint32_t width,
 	                               const uint32_t height) :
-		EffectBase(refResManager, width, height, FMT::R32F), aoParameters{}
+		EffectBase(refResManager),
+		outputTexture(ResourceManager::createGraphicsTexture(width, height, FMT::R32F, 1, 1, false)),
+		aoParameters{}
 	{
 		GFSDK_SSAO_CustomHeap customHeap;
 

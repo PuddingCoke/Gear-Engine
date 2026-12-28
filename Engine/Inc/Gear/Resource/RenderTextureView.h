@@ -51,6 +51,10 @@ namespace Gear::Resource
 
 		DXGI_FORMAT getUAVFormat() const;
 
+		bool hasRTV() const;
+
+		bool hasUAV() const;
+
 		DirectX::XMUINT3 get3Dimension(const uint32_t mipSlice = 0u) const;
 
 		DirectX::XMUINT2 get2Dimension(const uint32_t mipSlice = 0u) const;

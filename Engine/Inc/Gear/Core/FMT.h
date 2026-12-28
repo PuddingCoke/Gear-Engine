@@ -124,6 +124,81 @@ namespace Gear::Core::FMT
 	//未知
 	constexpr DXGI_FORMAT UNKNOWN = DXGI_FORMAT_UNKNOWN;
 
+	//获取格式的通道数量
+	constexpr uint32_t getNumChannels(const DXGI_FORMAT format)
+	{
+		switch (format)
+		{
+		case R8SI:
+		case R8UI:
+		case R8SN:
+		case R8UN:
+		case R8TL:
+		case R16SI:
+		case R16UI:
+		case R16SN:
+		case R16UN:
+		case R16F:
+		case R16TL:
+		case R32SI:
+		case R32UI:
+		case R32F:
+		case R32TL:
+		case DXGI_FORMAT_A8_UNORM:
+			return 1;
+
+		case RG8SI:
+		case RG8UI:
+		case RG8SN:
+		case RG8UN:
+		case RG8TL:
+		case RG16SI:
+		case RG16UI:
+		case RG16SN:
+		case RG16UN:
+		case RG16F:
+		case RG16TL:
+		case RG32SI:
+		case RG32UI:
+		case RG32F:
+		case RG32TL:
+			return 2;
+
+		case RGB32SI:
+		case RGB32UI:
+		case RGB32F:
+		case RGB32TL:
+		case RG11B10F:
+			return 3;
+
+		case RGBA8SI:
+		case RGBA8UI:
+		case RGBA8SN:
+		case RGBA8UN:
+		case RGBA8TL:
+		case RGBA16SI:
+		case RGBA16UI:
+		case RGBA16SN:
+		case RGBA16UN:
+		case RGBA16F:
+		case RGBA16TL:
+		case RGBA32SI:
+		case RGBA32UI:
+		case RGBA32F:
+		case RGBA32TL:
+		case RGB10A2UI:
+		case RGB10A2UN:
+		case RGB10A2TL:
+		case BGRA8UN:
+		case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+		case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+			return 4;
+
+		default:
+			return 0;
+		}
+	}
+
 	//获取格式的字节大小
 	constexpr uint32_t getByteSize(const DXGI_FORMAT format)
 	{
