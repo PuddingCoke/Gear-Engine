@@ -1,5 +1,7 @@
 #include"Objects.h"
 
+#include <Gear/Core/Graphics.h>
+
 Star* Star::global;
 
 Shell* Shell::global;
@@ -25,9 +27,15 @@ float global_ringSquash;
 float global_x;
 float global_y;
 
-Color randomColor{ 0.f, 0.f, 0.f, 0.f };
+std::vector<BurstFlash> burstFlashes;
 
-void createParticleArc(const float& start, const float& arcLength, const int& count, const float& randomness, void (*particleFactory)(const float&))
+void addBurstFlash(const float x, const float y, const float radius)
+{
+	burstFlashes.push_back(BurstFlash{ x, y, radius });
+}
+
+template<typename ParticleFactory>
+void createParticleArc(const float& start, const float& arcLength, const float& count, const float& randomness, ParticleFactory particleFactory)
 {
 	const float angleDelta = arcLength / count;
 
@@ -49,7 +57,8 @@ void createParticleArc(const float& start, const float& arcLength, const int& co
 	}
 }
 
-void createBurst(const int& count, void (*particleFactory)(const float&, const float&), const float& startAngle = 0, const float arcLength = Math::twoPi)
+template<typename ParticleFactory>
+void createBurst(const float& count, ParticleFactory particleFactory, const float& startAngle = 0, const float arcLength = Math::twoPi)
 {
 	const float R = 0.5f * sqrtf(count / Math::pi);
 
@@ -57,7 +66,7 @@ void createBurst(const int& count, void (*particleFactory)(const float&, const f
 
 	const float C_HALF = C / 2.f;
 
-	for (int i = 0; i <= C_HALF; i++)
+	for (float i = 0.f; i <= C_HALF; i++)
 	{
 		const float ringAngle = i / C_HALF * Math::halfPi;
 		const float ringSize = cosf(ringAngle);
@@ -68,7 +77,7 @@ void createBurst(const int& count, void (*particleFactory)(const float&, const f
 		const float angleOffset = Random::genFloat() * angleInc + startAngle;
 		const float maxRandomAngleOffset = angleInc * 0.33f;
 
-		for (int j = 0; j < partsPerArc; j++)
+		for (float j = 0.f; j < partsPerArc; j++)
 		{
 			const float randomAngleOffset = Random::genFloat() * maxRandomAngleOffset;
 			const float angle = angleInc * j + angleOffset + randomAngleOffset;
@@ -96,23 +105,23 @@ void crossetteEffect()
 
 void floralEffect()
 {
-	randomColor = Color::random();
-
 	const int count = 30;
 	auto particleFactory = [](const float& angle, const float& speedMult)
 	{
 		Star* const star = Star::add(
 			Star::global->x,
 			Star::global->y,
-			randomColor,
+			Star::global->color,
 			angle,
 			speedMult * 2.4f,
-			1.f + Random::genFloat() * .3f,
+			Random::genFloat() * .3f + 1.f,
 			Star::global->speedX,
 			Star::global->speedY
 		);
 	};
 	createBurst(count, particleFactory);
+
+	addBurstFlash(Star::global->x, Star::global->y, 46.f);
 }
 
 void fallingLeavesEffect()
@@ -136,6 +145,8 @@ void fallingLeavesEffect()
 		star->sparkLifeVariation = 3.2f;
 	};
 	createBurst(7, particleFactory);
+
+	addBurstFlash(Star::global->x, Star::global->y, 46.f);
 }
 
 void crackleEffect()
@@ -254,8 +265,6 @@ void Spark::returnInstance(Spark* const spark)
 Shell::Shell(const ShellConfiguration& config) :
 	comet(nullptr)
 {
-	shellSize = config.shellSize;
-
 	spreadSize = config.spreadSize;
 
 	starCount = config.starCount;
@@ -264,15 +273,21 @@ Shell::Shell(const ShellConfiguration& config) :
 
 	starLifeVariation = config.starLifeVariation;
 
-	starDensity = config.starDensity;
-
 	glitter = config.glitter;
 
-	color = config.color;
+	color = config.hasColor ? config.color : randomColor();
+
+	color2 = config.color2;
 
 	secondColor = config.secondColor;
 
 	glitterColor = config.glitterColor;
+
+	//原版为 options.glitterColor || this.color，Color 默认初始化为全 0，alpha 为 0 时视为未指定
+	if (glitterColor.a == 0.f)
+	{
+		glitterColor = color;
+	}
 
 	pistilColor = config.pistilColor;
 
@@ -300,38 +315,43 @@ Shell::Shell(const ShellConfiguration& config) :
 
 	haveStrobeColor = config.haveStrobeColor;
 
-	starLifeVariation = config.starLifeVariation || 0.125f;
+	twoColors = config.twoColors;
 
-	isGhostShell = config.isGhostShell;
+	randomStarColor = config.randomStarColor;
+
+	starLifeVariation = config.starLifeVariation != 0.f ? config.starLifeVariation : 0.125f;
 
 	if (!starCount)
 	{
-		const float density = config.starDensity || 1;
+		const float density = config.starDensity != 0.f ? config.starDensity : 1.f;
 		const float scaledSize = spreadSize / 54.f;
-		starCount = (int)fmaxf(6, scaledSize * scaledSize * density);
+		starCount = fmaxf(6.f, scaledSize * scaledSize * density);
 	}
 }
 
-void Shell::launch(const float& launchWidth, const float& launchHeight)
+void Shell::launch(const float& position, const float& launchHeight)
 {
-	const float launchVelocity = powf(launchHeight * 0.04f, 0.64f);
+	const float width = static_cast<float>(Gear::Core::Graphics::getWidth());
+	const float height = static_cast<float>(Gear::Core::Graphics::getHeight());
 
-	Color targetColor{ 0.f, 0.f, 0.f, 0.f };
+	const float hpad = 60.f;
+	const float vpad = 50.f;
+	const float minHeightPercent = 0.45f;
+	const float minHeight = height - height * minHeightPercent;
 
-	if (isGhostShell)
-	{
-		targetColor = Fireworks::Invisible;
-	}
-	else
-	{
-		targetColor = Color::random();
-	}
+	const float launchX = position * (width - hpad * 2.f) + hpad;
+	const float launchY = 0.f;
+	const float burstY = minHeight - (launchHeight * (minHeight - vpad));
+	const float launchDistance = height - burstY;
+	const float launchVelocity = powf(launchDistance * 0.04f, 0.64f);
+
+	const Color targetColor = (twoColors || randomStarColor) ? Fireworks::White : color;
 
 	Star* const comet = Star::add(
-		launchWidth,
-		0,
+		launchX,
+		launchY,
 		targetColor,
-		0,
+		0.f,
 		launchVelocity * (horseTail ? 1.2f : 1.0f),
 		launchVelocity * (horseTail ? 0.1f : 0.4f)
 	);
@@ -347,7 +367,8 @@ void Shell::launch(const float& launchWidth, const float& launchHeight)
 
 	if (glitter == Glitter::willow || fallingLeaves)
 	{
-		comet->sparkFreq = 0.006f;
+		//固定高画质：原版 20 / quality(3) ms
+		comet->sparkFreq = 20.f / 3.f / 1000.f;
 		comet->sparkSpeed = 0.5f;
 		comet->sparkLife = 0.5f;
 	}
@@ -412,7 +433,11 @@ void Shell::burst()
 
 	global_sparkFreq /= 3.f;
 
-	auto particleFactory = [](const float& anlge, const float& speedMult)
+	Color burstColor = Shell::global->color;
+
+	const bool perStarRandomColor = Shell::global->randomStarColor;
+
+	auto particleFactory = [&burstColor, perStarRandomColor](const float& anlge, const float& speedMult)
 	{
 		const float speed = Shell::global->spreadSize / 96;
 
@@ -433,10 +458,12 @@ void Shell::burst()
 			local_speedOffY = standardInitialSpeed;
 		}
 
+		const Color starColor = perStarRandomColor ? randomColor() : burstColor;
+
 		Star* star = Star::add(
 			Star::global->x,
 			Star::global->y,
-			Shell::global->color,
+			starColor,
 			anlge,
 			speedMult * speed,
 			Shell::global->starLife + Random::genFloat() * Shell::global->starLife * Shell::global->starLifeVariation,
@@ -446,6 +473,7 @@ void Shell::burst()
 
 		if (Shell::global->haveSecondColor)
 		{
+			star->haveSecondColor = true;
 			star->transitionTime = Shell::global->starLife * (Random::genFloat() * 0.05f + 0.32f);
 			star->secondColor = Shell::global->secondColor;
 		}
@@ -457,6 +485,7 @@ void Shell::burst()
 			star->strobeFreq = Random::genFloat() * 0.02f + 0.04f;
 			if (Shell::global->haveStrobeColor)
 			{
+				star->haveSecondColor = true;
 				star->secondColor = Shell::global->strobeColor;
 			}
 		}
@@ -523,6 +552,29 @@ void Shell::burst()
 		};
 		createParticleArc(0, Math::twoPi, starCount, 0, particleFactory);
 	}
+	else if (Shell::global->twoColors)
+	{
+		if (Random::genFloat() < 0.5f)
+		{
+			const float start = Random::genFloat() * Math::pi;
+			const float start2 = start + Math::pi;
+			const float arc = Math::pi;
+
+			burstColor = Shell::global->color;
+			createBurst(starCount, particleFactory, start, arc);
+
+			burstColor = Shell::global->color2;
+			createBurst(starCount, particleFactory, start2, arc);
+		}
+		else
+		{
+			burstColor = Shell::global->color;
+			createBurst(starCount / 2, particleFactory);
+
+			burstColor = Shell::global->color2;
+			createBurst(starCount / 2, particleFactory);
+		}
+	}
 	else
 	{
 		createBurst(starCount, particleFactory);
@@ -535,7 +587,7 @@ void Shell::burst()
 		innerConfig.starLife = starLife * 0.6f;
 		innerConfig.starLifeVariation = starLifeVariation;
 		innerConfig.starDensity = 1.4f;
-		innerConfig.color = pistilColor;
+		innerConfig.setColor(pistilColor);
 		innerConfig.glitter = Glitter::light;
 		innerConfig.glitterColor = pistilColor == Fireworks::Gold ? Fireworks::Gold : Fireworks::White;
 		Shell* innerShell = new Shell(innerConfig);
@@ -553,7 +605,7 @@ void Shell::burst()
 		innerConfig.starLife = starLife * 0.8f;
 		innerConfig.starLifeVariation = starLifeVariation;
 		innerConfig.starCount = floorf(fmaxf(6, spreadSize / 45.f));
-		innerConfig.color = Fireworks::White;
+		innerConfig.setColor(Fireworks::White);
 		innerConfig.glitter = Glitter::streamer;
 		Shell* innerShell = new Shell(innerConfig);
 		Shell::inner = innerShell;
@@ -564,6 +616,7 @@ void Shell::burst()
 		Shell::inner = nullptr;
 	}
 
+	addBurstFlash(Star::global->x, Star::global->y, spreadSize / 4.f);
 }
 
 void Shell::burstInner()
@@ -615,4 +668,6 @@ void Shell::burstInner()
 	};
 
 	createBurst(starCount, particleFactory);
+
+	addBurstFlash(global_x, global_y, spreadSize / 4.f);
 }

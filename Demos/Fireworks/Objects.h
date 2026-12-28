@@ -7,7 +7,20 @@
 
 #include <list>
 
+#include <vector>
+
 #include "ShellConfig.h"
+
+struct BurstFlash
+{
+	float x;
+	float y;
+	float radius;
+};
+
+extern std::vector<BurstFlash> burstFlashes;
+
+void addBurstFlash(const float x, const float y, const float radius);
 
 class Star;
 
@@ -140,21 +153,19 @@ public:
 
 	Star* comet;
 
-	float shellSize = 3.f;
-
 	float spreadSize = 0.f;
 
-	int starCount = 0;
+	float starCount = 0.f;
 
 	float starLife = 0.f;
 
 	float starLifeVariation = 0.f;
 
-	float starDensity = 0.f;
-
 	Glitter glitter = Glitter::none;
 
 	Color color{ 0.f, 0.f, 0.f, 0.f };
+
+	Color color2{ 0.f, 0.f, 0.f, 0.f };
 
 	Color secondColor{ 0.f, 0.f, 0.f, 0.f };
 
@@ -186,7 +197,9 @@ public:
 
 	bool haveStrobeColor = false;
 
-	bool isGhostShell = false;
+	bool twoColors = false;
+
+	bool randomStarColor = false;
 
 	static Shell* global;
 
@@ -196,7 +209,7 @@ public:
 
 	Shell(const ShellConfiguration& config);
 
-	void launch(const float& launchWidth, const float& launchHeight);
+	void launch(const float& position, const float& launchHeight);
 
 	void burst();
 

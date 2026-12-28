@@ -11,12 +11,24 @@ using namespace Gear::Utils;
 
 namespace Fireworks
 {
-	inline const Color Gold{ 1.f, 0.843f, 0.f, 1.f };
+	inline const Color Red{ 1.f, 0.f, 0x43 / 255.f, 1.f };
+
+	inline const Color Green{ 0x14 / 255.f, 0xfc / 255.f, 0x56 / 255.f, 1.f };
+
+	inline const Color Blue{ 0x1e / 255.f, 0x7f / 255.f, 1.f, 1.f };
+
+	inline const Color Purple{ 0xe6 / 255.f, 0x0a / 255.f, 1.f, 1.f };
+
+	inline const Color Gold{ 1.f, 0xbf / 255.f, 0x36 / 255.f, 1.f };
 
 	inline const Color White{ 1.f, 1.f, 1.f, 1.f };
 
 	inline const Color Invisible{ 0.f, 0.f, 0.f, 0.f };
 }
+
+Color randomColorSimple();
+
+Color randomColor(const bool limitWhite = false, const bool notSame = false, const Color* const notColor = nullptr);
 
 enum class Glitter
 {
@@ -29,7 +41,7 @@ struct ShellConfiguration
 
 	float spreadSize = 0.f;
 
-	int starCount = 0;
+	float starCount = 0.f;
 
 	float starLife = 0.f;
 
@@ -40,6 +52,10 @@ struct ShellConfiguration
 	Glitter glitter = Glitter::none;
 
 	Color color{ 0.f, 0.f, 0.f, 0.f };
+
+	bool hasColor = false;
+
+	Color color2{ 0.f, 0.f, 0.f, 0.f };
 
 	Color secondColor{ 0.f, 0.f, 0.f, 0.f };
 
@@ -67,14 +83,22 @@ struct ShellConfiguration
 
 	bool fallingLeaves = false;
 
-	bool isGhostShell = false;
-
 	bool strobe = false;
 
 	bool haveStrobeColor = false;
 
-	static float globalShellSize;
+	bool twoColors = false;
 
+	bool randomStarColor = false;
+
+	void setColor(const Color& colorValue)
+	{
+		color = colorValue;
+
+		hasColor = true;
+	}
+
+	static float globalShellSize;
 };
 
 enum class ShellType
@@ -93,28 +117,28 @@ enum class ShellType
 	horsetailShell
 };
 
-ShellConfiguration crysanthemumShell();
+ShellConfiguration crysanthemumShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration ghostShell();
+ShellConfiguration ghostShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration strobeShell();
+ShellConfiguration strobeShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration palmShell();
+ShellConfiguration palmShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration ringShell();
+ShellConfiguration ringShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration crossetteShell();
+ShellConfiguration crossetteShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration floralShell();
+ShellConfiguration floralShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration fallingLeavesShell();
+ShellConfiguration fallingLeavesShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration willowShell();
+ShellConfiguration willowShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration crackleShell();
+ShellConfiguration crackleShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration horsetailShell();
+ShellConfiguration horsetailShell(const float size = ShellConfiguration::globalShellSize);
 
-ShellConfiguration getShellConfig(ShellType type);
+ShellConfiguration getShellConfig(ShellType type, const float size = ShellConfiguration::globalShellSize);
 
 #endif // !_SHELLCONFIG_H_
