@@ -9,6 +9,7 @@ namespace Gear::Resource
 	                                     const DXGI_FORMAT srvFormat,
 	                                     const DXGI_FORMAT uavFormat,
 	                                     const DXGI_FORMAT rtvFormat) :
+		srvFormat(srvFormat),
 		rtvFormat(rtvFormat),
 		uavFormat(uavFormat),
 		allSRVIndex(UINT32_MAX),
@@ -20,7 +21,44 @@ namespace Gear::Resource
 		viewCPUHandles(),
 		texture(std::move(texturePtr))
 	{
-		//创建SRV、UAV
+		resolveFormat = FMT::UNKNOWN;
+
+		if (FMT::isValidResolveFormat(texture->getFormat()))
+		{
+			resolveFormat = texture->getFormat();
+		}
+		else if (FMT::isValidResolveFormat(rtvFormat))
+		{
+			resolveFormat = rtvFormat;
+		}
+		else if (FMT::isValidResolveFormat(srvFormat))
+		{
+			resolveFormat = srvFormat;
+		}
+		else if (FMT::isValidResolveFormat(uavFormat))
+		{
+			resolveFormat = uavFormat;
+		}
+
+		if (texture->isMultisampled())
+		{
+			if (hasSRV() || hasUAV())
+			{
+				THROWLOG(LOGERROR() << "多重采样纹理不能创建 SRV 或 UAV！");
+			}
+
+			if (!hasRTV())
+			{
+				THROWLOG(LOGERROR() << "多重采样纹理必须创建 RTV！");
+			}
+		}
+		else if (!hasSRV())
+		{
+			THROWLOG(LOGERROR() << "非多重采样纹理的 SRV 格式不能为 UNKNOWN！");
+		}
+
+		//多重采样纹理没有SRV和UAV，跳过它们的创建
+		if (!texture->isMultisampled())
 		{
 			//单 mip 时 allSRV 与 mip 0 的 SRV 内容完全相同，共用同一个描述符
 			const uint32_t numAllSRVs = texture->getMipLevels() > 1u ? 1u : 0u;
@@ -240,10 +278,24 @@ namespace Gear::Resource
 
 				D3D12_RENDER_TARGET_VIEW_DESC desc = {};
 
-				if (texture->getArraySize() > 1)
+				desc.Format = rtvFormat;
+
+				if (texture->isMultisampled())
+				{
+					if (texture->getArraySize() > 1u)
+					{
+						desc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY;
+						desc.Texture2DMSArray.FirstArraySlice = 0;
+						desc.Texture2DMSArray.ArraySize = texture->getArraySize();
+					}
+					else
+					{
+						desc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DMS;
+					}
+				}
+				else if (texture->getArraySize() > 1u)
 				{
 					desc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
-					desc.Format = rtvFormat;
 					desc.Texture2DArray.ArraySize = texture->getArraySize();
 					desc.Texture2DArray.FirstArraySlice = 0;
 					desc.Texture2DArray.MipSlice = i;
@@ -252,7 +304,6 @@ namespace Gear::Resource
 				else
 				{
 					desc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
-					desc.Format = rtvFormat;
 					desc.Texture2D.MipSlice = i;
 					desc.Texture2D.PlaneSlice = 0;
 				}
@@ -267,8 +318,10 @@ namespace Gear::Resource
 
 	RenderTextureView::RenderTextureView(const RenderTextureView& rtv) :
 		ResourceBase(rtv),
+		srvFormat(rtv.srvFormat),
 		rtvFormat(rtv.rtvFormat),
 		uavFormat(rtv.uavFormat),
+		resolveFormat(rtv.resolveFormat),
 		allSRVIndex(rtv.allSRVIndex),
 		srvMipIndices(rtv.srvMipIndices),
 		srvMipGPUHandles(rtv.srvMipGPUHandles),
@@ -349,6 +402,15 @@ namespace Gear::Resource
 		return desc;
 	}
 
+	ResolveSubresourceDesc RenderTextureView::getResolveDesc(const uint32_t mipSlice) const
+	{
+		const ResolveSubresourceDesc desc = { .transitionDesc = { .texture = texture.get(),
+			                                                      .mipSlice = mipSlice },
+			                                  .resolveFormat = resolveFormat };
+
+		return desc;
+	}
+
 	D3D12Resource::Texture* RenderTextureView::getTexture() const
 	{
 		return texture.get();
@@ -362,6 +424,11 @@ namespace Gear::Resource
 	DXGI_FORMAT RenderTextureView::getUAVFormat() const
 	{
 		return uavFormat;
+	}
+
+	bool RenderTextureView::hasSRV() const
+	{
+		return srvFormat != FMT::UNKNOWN;
 	}
 
 	bool RenderTextureView::hasRTV() const

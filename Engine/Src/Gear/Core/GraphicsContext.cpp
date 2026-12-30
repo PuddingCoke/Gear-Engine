@@ -36,6 +36,8 @@
 
 #include <Gear/Core/D3D12Core/RenderStatePool.h>
 
+#include <Gear/Core/GraphicsCommand/ResolveSubresourceCommand.h>
+
 #include <Gear/Core/GraphicsCommand/SetViewportsCommand.h>
 
 #include <Gear/Core/GraphicsCommand/UpdateBufferCommand.h>
@@ -278,6 +280,118 @@ namespace Gear::Core
 		auto* const command = ClearDefRenderTargetCommand::acquire();
 
 		command->set(clearValue);
+
+		pushGraphicsCommand(command);
+	}
+
+	void GraphicsContext::resolveSubresource(const Resource::ResolveSubresourceDesc& dstDesc,
+	                                         const Resource::ResolveSubresourceDesc& srcDesc)
+	{
+		D3D12Resource::Texture* const dstTexture = dstDesc.transitionDesc.texture;
+
+		D3D12Resource::Texture* const srcTexture = srcDesc.transitionDesc.texture;
+
+		const uint32_t dstMipSlice = dstDesc.transitionDesc.mipSlice;
+
+		const uint32_t srcMipSlice = srcDesc.transitionDesc.mipSlice;
+
+		if (dstTexture == nullptr || srcTexture == nullptr)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的源纹理或目标纹理为空，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		if (!srcTexture->isMultisampled())
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的源纹理不是多重采样纹理，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		if (dstTexture->isMultisampled())
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的目标纹理不是单采样纹理，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		if (srcMipSlice >= srcTexture->getMipLevels() || dstMipSlice >= dstTexture->getMipLevels())
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的mipSlice越界，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		if ((srcTexture->getWidth() >> srcMipSlice) != (dstTexture->getWidth() >> dstMipSlice) ||
+		    (srcTexture->getHeight() >> srcMipSlice) != (dstTexture->getHeight() >> dstMipSlice))
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的源纹理与目标纹理mip尺寸不匹配，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		if (srcTexture->getArraySize() != dstTexture->getArraySize())
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的源纹理与目标纹理arraySize不匹配，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		const DXGI_FORMAT srcResolveFormat = srcDesc.resolveFormat;
+
+		const DXGI_FORMAT dstResolveFormat = dstDesc.resolveFormat;
+
+		if (srcResolveFormat == FMT::UNKNOWN || FMT::isTypeLessFormat(srcResolveFormat))
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的源resolveFormat无效，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		if (!FMT::isValidResolveFormat(srcResolveFormat))
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的resolveFormat不支持多重采样解析，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		if (srcTexture->getFormat() != srcResolveFormat)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的源纹理格式与源resolveFormat不匹配，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		if (dstResolveFormat != srcResolveFormat)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的源与目标resolveFormat不匹配，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		if (!FMT::isTypeLessFormat(dstTexture->getFormat()) &&
+		    dstTexture->getFormat() != srcResolveFormat)
+		{
+#ifdef _DEBUG
+			LOGWARNING() << "ResolveSubresource的目标纹理格式与resolveFormat不匹配，已跳过本次resolve";
+#endif
+			return;
+		}
+
+		auto* const command = ResolveSubresourceCommand::acquire();
+
+		command->set(dstDesc, srcDesc);
 
 		pushGraphicsCommand(command);
 	}

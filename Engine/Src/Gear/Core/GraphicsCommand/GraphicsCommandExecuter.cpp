@@ -305,6 +305,12 @@ namespace Gear::Core
 
 		renderTargetResources.clear();
 
+		uint32_t sampleCount = 1u;
+
+		uint32_t sampleQuality = 0u;
+
+		bool hasSampleDesc = false;
+
 		//绑定新集合中的渲染目标
 		for (uint32_t i = 0; i < numRenderTargets; i++)
 		{
@@ -316,6 +322,18 @@ namespace Gear::Core
 			if (desc.texture == nullptr)
 			{
 				continue;
+			}
+
+			if (!hasSampleDesc)
+			{
+				sampleCount = desc.texture->getSampleCount();
+				sampleQuality = desc.texture->getSampleQuality();
+				hasSampleDesc = true;
+			}
+			else if (desc.texture->getSampleCount() != sampleCount ||
+			         desc.texture->getSampleQuality() != sampleQuality)
+			{
+				THROWLOG(LOGERROR() << "同一个PASS的多个渲染目标采样数和采样质量必须一致！");
 			}
 
 			bindWindowState(desc, i);
@@ -337,10 +355,32 @@ namespace Gear::Core
 		//绑定新的深度模板缓冲
 		if (depthStencil.transitionDesc.texture)
 		{
+			const uint32_t depthSampleCount = depthStencil.transitionDesc.texture->getSampleCount();
+
+			const uint32_t depthSampleQuality = depthStencil.transitionDesc.texture->getSampleQuality();
+
+			if (hasSampleDesc)
+			{
+				if (depthSampleCount != sampleCount || depthSampleQuality != sampleQuality)
+				{
+					THROWLOG(LOGERROR() << "深度模板缓冲的采样数和采样质量必须与渲染目标一致！");
+				}
+			}
+			else
+			{
+				sampleCount = depthSampleCount;
+				sampleQuality = depthSampleQuality;
+				hasSampleDesc = true;
+			}
+
 			bindWindowState(depthStencil.transitionDesc);
 
 			depthStencilResource.set(0, depthStencil.transitionDesc);
 		}
+
+		cachedSampleCount = sampleCount;
+
+		cachedSampleQuality = sampleQuality;
 
 		if (numRenderTargets)
 		{
@@ -413,6 +453,10 @@ namespace Gear::Core
 		cachedNumRenderTargets = 1;
 
 		cachedDepthStencilFormat = FMT::UNKNOWN;
+
+		cachedSampleCount = 1u;
+
+		cachedSampleQuality = 0u;
 	}
 
 	void GraphicsCommandExecuter::clearDefRenderTarget(const float clearValue[4]) const
@@ -715,6 +759,10 @@ namespace Gear::Core
 		cachedNumRenderTargets = 0u;
 
 		cachedDepthStencilFormat = FMT::UNKNOWN;
+
+		cachedSampleCount = 1u;
+
+		cachedSampleQuality = 0u;
 
 		cachedPrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED;
 
@@ -1726,7 +1774,9 @@ namespace Gear::Core
 			                                   cachedPrimitiveTopologyType,
 			                                   blendStateOverride,
 			                                   rasterizerStateOverride,
-			                                   depthStencilStateOverride);
+			                                   depthStencilStateOverride,
+			                                   cachedSampleCount,
+			                                   cachedSampleQuality);
 
 			setPipelineState(graphicsState->getPipelineState());
 
@@ -2326,6 +2376,55 @@ namespace Gear::Core
 						texture, desc.textureDesc.mipSlice, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 				}
 			}
+		}
+	}
+
+	void GraphicsCommandExecuter::resolveSubresource(const Resource::ResolveSubresourceDesc& dstDesc,
+	                                                 const Resource::ResolveSubresourceDesc& srcDesc)
+	{
+		D3D12Resource::Texture* const dstTexture = dstDesc.transitionDesc.texture;
+
+		D3D12Resource::Texture* const srcTexture = srcDesc.transitionDesc.texture;
+
+		const uint32_t dstMipSlice = dstDesc.transitionDesc.mipSlice;
+
+		const uint32_t srcMipSlice = srcDesc.transitionDesc.mipSlice;
+
+		const DXGI_FORMAT format = srcDesc.resolveFormat;
+
+		{
+			D3D12Resource::ShaderBindingInfo& bindingInfo = srcTexture->getMipBindingInfo(srcMipSlice);
+
+			if (bindingInfo.isInPipeline() && bindingInfo.markDirty())
+			{
+				pushToDirtyList(TextureBindingInfo{ srcTexture, srcMipSlice, &bindingInfo });
+			}
+		}
+
+		{
+			D3D12Resource::ShaderBindingInfo& bindingInfo = dstTexture->getMipBindingInfo(dstMipSlice);
+
+			if (bindingInfo.isInPipeline() && bindingInfo.markDirty())
+			{
+				pushToDirtyList(TextureBindingInfo{ dstTexture, dstMipSlice, &bindingInfo });
+			}
+		}
+
+		commandList->trackAndSetResourceState(srcTexture, srcMipSlice, D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+
+		commandList->trackAndSetResourceState(dstTexture, dstMipSlice, D3D12_RESOURCE_STATE_RESOLVE_DEST);
+
+		commandList->flushResourceBarriers();
+
+		for (uint32_t i = 0; i < srcTexture->getArraySize(); i++)
+		{
+			const uint32_t srcSubresource = D3D12CalcSubresource(
+				srcMipSlice, i, 0u, srcTexture->getMipLevels(), srcTexture->getArraySize());
+
+			const uint32_t dstSubresource = D3D12CalcSubresource(
+				dstMipSlice, i, 0u, dstTexture->getMipLevels(), dstTexture->getArraySize());
+
+			commandList->resolveSubresource(dstTexture, dstSubresource, srcTexture, srcSubresource, format);
 		}
 	}
 

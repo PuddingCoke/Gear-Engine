@@ -43,6 +43,12 @@ namespace Gear::Core
 		//将上传堆中的数据拷贝到纹理
 		void updateResource(const Resource::TextureUpdateDesc& updateDesc) const;
 
+		//将多重采样源纹理解析到单采样目标纹理
+		//调用前应由GraphicsContext完成合法性检查
+		//源和目标纹理若当前仍作为管线资源使用，会自动登记dirty以便后续恢复其状态
+		void resolveSubresource(const Resource::ResolveSubresourceDesc& dstDesc,
+		                        const Resource::ResolveSubresourceDesc& srcDesc);
+
 		void setPipelineState(D3D12Core::GraphicsState& graphicsPipelineState);
 
 		void setPipelineState(D3D12Core::ComputeState& computePipelineState);
@@ -419,6 +425,10 @@ namespace Gear::Core
 		uint32_t cachedNumRenderTargets;
 
 		DXGI_FORMAT cachedDepthStencilFormat;
+
+		uint32_t cachedSampleCount;
+
+		uint32_t cachedSampleQuality;
 
 		D3D12_PRIMITIVE_TOPOLOGY_TYPE cachedPrimitiveTopologyType;
 
@@ -1334,6 +1344,7 @@ namespace Gear::Core
 			}
 		}
 	}
+
 }
 
 #endif // _GEAR_CORE_GRAPHICSCOMMANDEXECUTER_H_

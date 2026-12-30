@@ -6,6 +6,75 @@
 
 namespace Gear::Core::D3D12Resource
 {
+	namespace
+	{
+		CD3DX12_RESOURCE_DESC makeTextureDesc(const uint32_t width,
+		                                      const uint32_t height,
+		                                      const DXGI_FORMAT format,
+		                                      const uint32_t arraySize,
+		                                      const uint32_t mipLevels,
+		                                      const uint32_t sampleCount,
+		                                      const uint32_t sampleQuality,
+		                                      const D3D12_RESOURCE_FLAGS resFlags)
+		{
+			if (sampleCount == 0u || sampleCount > D3D12_MAX_MULTISAMPLE_SAMPLE_COUNT)
+			{
+				THROWLOG(LOGERROR() << "非法的多重采样数" << sampleCount);
+			}
+
+			if (sampleCount == 1u && sampleQuality != 0u)
+			{
+				THROWLOG(LOGERROR() << "单采样纹理的采样质量必须为 0");
+			}
+
+			if ((resFlags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) &&
+			    !(resFlags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL))
+			{
+				THROWLOG(LOGERROR() << "DENY_SHADER_RESOURCE 只能与 ALLOW_DEPTH_STENCIL 一起使用");
+			}
+
+			if (sampleCount > 1u)
+			{
+				if (FMT::isTypeLessFormat(format))
+				{
+					THROWLOG(LOGERROR() << "多重采样纹理的格式不能为 Typeless！");
+				}
+
+				if (mipLevels != 1u)
+				{
+					THROWLOG(LOGERROR() << "D3D12 的多重采样纹理不支持多 mip，mipLevels 必须为 1，当前为"
+					                    << mipLevels);
+				}
+
+				if ((resFlags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
+				                 D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) == 0)
+				{
+					THROWLOG(LOGERROR() << "多重采样纹理必须带有 ALLOW_RENDER_TARGET 或"
+					                    << " ALLOW_DEPTH_STENCIL 标志");
+				}
+
+				if (resFlags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
+				{
+					THROWLOG(LOGERROR() << "多重采样纹理不能带有 ALLOW_UNORDERED_ACCESS 标志");
+				}
+
+				if (resFlags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS)
+				{
+					THROWLOG(LOGERROR() << "多重采样纹理不能带有 ALLOW_SIMULTANEOUS_ACCESS 标志");
+				}
+			}
+
+			return CD3DX12_RESOURCE_DESC::Tex2D(format,
+			                                    width,
+			                                    height,
+			                                    static_cast<uint16_t>(arraySize),
+			                                    static_cast<uint16_t>(mipLevels),
+			                                    sampleCount,
+			                                    sampleQuality,
+			                                    resFlags);
+		}
+	}
+
 	Texture::Texture(const uint32_t width,
 	                 const uint32_t height,
 	                 const DXGI_FORMAT format,
@@ -14,17 +83,19 @@ namespace Gear::Core::D3D12Resource
 	                 const bool stateTracking,
 	                 const D3D12_RESOURCE_FLAGS resFlags,
 	                 const D3D12_CLEAR_VALUE* const clearValue,
-	                 const uint32_t initialState) :
+	                 const uint32_t initialState,
+	                 const uint32_t sampleCount,
+	                 const uint32_t sampleQuality) :
 		D3D12ResourceBase(CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT),
 	                      D3D12_HEAP_FLAG_NONE,
-	                      CD3DX12_RESOURCE_DESC::Tex2D(format,
-	                                                   width,
-	                                                   height,
-	                                                   static_cast<uint16_t>(arraySize),
-	                                                   static_cast<uint16_t>(mipLevels),
-	                                                   1,
-	                                                   0,
-	                                                   resFlags),
+	                      makeTextureDesc(width,
+	                                      height,
+	                                      format,
+	                                      arraySize,
+	                                      mipLevels,
+	                                      sampleCount,
+	                                      sampleQuality,
+	                                      resFlags),
 	                      stateTracking,
 	                      static_cast<D3D12_RESOURCE_STATES>(initialState),
 	                      clearValue),
@@ -34,6 +105,8 @@ namespace Gear::Core::D3D12Resource
 		mipLevels(mipLevels),
 		format(format),
 		planeCount(FMT::getPlaneCount(format)),
+		sampleCount(sampleCount),
+		sampleQuality(sampleQuality),
 		globalState(makeShared<States>(initialState, mipLevels)),
 		internalState(makeUnique<States>(initialState, mipLevels)),
 		transitionState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels)),
@@ -55,6 +128,8 @@ namespace Gear::Core::D3D12Resource
 		mipLevels = desc.MipLevels;
 		format = desc.Format;
 		planeCount = FMT::getPlaneCount(desc.Format);
+		sampleCount = desc.SampleDesc.Count;
+		sampleQuality = desc.SampleDesc.Quality;
 
 		globalState = makeShared<States>(initialState, mipLevels);
 		internalState = makeUnique<States>(initialState, mipLevels);
@@ -72,6 +147,8 @@ namespace Gear::Core::D3D12Resource
 		mipLevels(tex.mipLevels),
 		format(tex.format),
 		planeCount(tex.planeCount),
+		sampleCount(tex.sampleCount),
+		sampleQuality(tex.sampleQuality),
 		globalState(tex.globalState),
 		internalState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels)),
 		transitionState(makeUnique<States>(D3D12_RESOURCE_STATE_UNKNOWN, mipLevels)),
@@ -591,6 +668,21 @@ namespace Gear::Core::D3D12Resource
 	DXGI_FORMAT Texture::getFormat() const
 	{
 		return format;
+	}
+
+	uint32_t Texture::getSampleCount() const
+	{
+		return sampleCount;
+	}
+
+	uint32_t Texture::getSampleQuality() const
+	{
+		return sampleQuality;
+	}
+
+	bool Texture::isMultisampled() const
+	{
+		return sampleCount > 1u;
 	}
 
 	ShaderBindingInfo& Texture::getAllBindingInfo()

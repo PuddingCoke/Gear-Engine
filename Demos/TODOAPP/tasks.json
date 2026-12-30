@@ -5,7 +5,7 @@
   "终端输出的调试类型，DEBUG和ERROR类型也许需要底色，这样可以更醒目一点",
   "跨渲染线程的资源共享需要完善一下，RenderTask的构造和recordCommand都是异步的，需要有个环节来专门让渲染线程共享资源，这个得构思一下",
   "检查GraphicsContext和GraphicsCommandExecuter以及相关组件的实现包括BitmaskArray、GraphicsState、ComputeState、ShaderBindingInfo等等",
-  "MSAA支持",
+  "按纹理格式查询最大 MSAA 采样级别和质量级别，避免 Demo 使用全局最大值在部分硬件上启动失败",
   "海洋渲染优化",
   "TextBatch & PrimitiveBatch",
   "开场动画，视频解码框架",

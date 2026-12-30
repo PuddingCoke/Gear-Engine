@@ -8,6 +8,10 @@ namespace Gear::Core::FMT
 {
 	PlaneCountType planeCountTable[formatTableLength] = {};
 
+	bool isTypeLessFormatTable[formatTableLength] = {};
+
+	bool isValidResolveFormatTable[formatTableLength] = {};
+
 	FormatIndexType rtvFormatIndexTable[formatTableLength] = {};
 
 	FormatIndexType dsvFormatIndexTable[formatTableLength] = {};
@@ -30,6 +34,48 @@ namespace Gear::Core::FMT
 				const DXGI_FORMAT format = static_cast<DXGI_FORMAT>(i);
 
 				featureSupport.FormatInfo(format, planeCountTable[i]);
+			}
+
+			//初始化真正的typeless资源格式表
+			{
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R32G32B32A32_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R32G32B32_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R16G16B16A16_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R32G32_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R32G8X24_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R10G10B10A2_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R8G8B8A8_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R16G16_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R32_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R24G8_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R8G8_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R16_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_R8_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_BC1_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_BC2_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_BC3_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_BC4_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_BC5_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_B8G8R8A8_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_B8G8R8X8_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_BC6H_TYPELESS)] = true;
+				isTypeLessFormatTable[static_cast<uint32_t>(DXGI_FORMAT_BC7_TYPELESS)] = true;
+			}
+
+			//获取支持MSAA解析的格式表
+			for (FormatIndexType i = 0; i < formatTableLength; i++)
+			{
+				const DXGI_FORMAT format = static_cast<DXGI_FORMAT>(i);
+
+				D3D12_FORMAT_SUPPORT1 support1 = {};
+
+				D3D12_FORMAT_SUPPORT2 support2 = {};
+
+				if (SUCCEEDED(featureSupport.FormatSupport(format, support1, support2)))
+				{
+					isValidResolveFormatTable[i] =
+						(support1 & D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RESOLVE) != 0;
+				}
 			}
 
 			//获取RTV索引
@@ -99,6 +145,20 @@ namespace Gear::Core::FMT
 	PlaneCountType getPlaneCount(const DXGI_FORMAT format)
 	{
 		return planeCountTable[static_cast<uint32_t>(format)];
+	}
+
+	bool isTypeLessFormat(const DXGI_FORMAT format)
+	{
+		const uint32_t index = static_cast<uint32_t>(format);
+
+		return index < formatTableLength && isTypeLessFormatTable[index];
+	}
+
+	bool isValidResolveFormat(const DXGI_FORMAT format)
+	{
+		const uint32_t index = static_cast<uint32_t>(format);
+
+		return index < formatTableLength && isValidResolveFormatTable[index];
 	}
 
 	FormatIndexType getRTVFormatIndex(const DXGI_FORMAT format)

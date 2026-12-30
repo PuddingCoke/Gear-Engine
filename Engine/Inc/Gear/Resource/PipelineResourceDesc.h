@@ -124,6 +124,17 @@ namespace Gear::Resource
 		DXGI_FORMAT dsvFormat;
 	};
 
+	struct ResolveSubresourceDesc
+	{
+		struct TransitionDesc
+		{
+			Core::D3D12Resource::Texture* texture;
+
+			uint32_t mipSlice;
+		} transitionDesc;
+		DXGI_FORMAT resolveFormat;
+	};
+
 	struct VertexBufferDesc
 	{
 		struct TransitionDesc

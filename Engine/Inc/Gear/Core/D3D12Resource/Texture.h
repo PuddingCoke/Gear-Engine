@@ -29,7 +29,9 @@ namespace Gear::Core::D3D12Resource
 		        const bool stateTracking,
 		        const D3D12_RESOURCE_FLAGS resFlags,
 		        const D3D12_CLEAR_VALUE* const clearValue = nullptr,
-		        const uint32_t initialState = D3D12_RESOURCE_STATE_COPY_DEST);
+		        const uint32_t initialState = D3D12_RESOURCE_STATE_COPY_DEST,
+		        const uint32_t sampleCount = 1u,
+		        const uint32_t sampleQuality = 0u);
 
 		Texture(const ComPtr<ID3D12Resource>& texture, const bool stateTracking, const uint32_t initialState);
 
@@ -60,6 +62,12 @@ namespace Gear::Core::D3D12Resource
 
 		DXGI_FORMAT getFormat() const;
 
+		uint32_t getSampleCount() const;
+
+		uint32_t getSampleQuality() const;
+
+		bool isMultisampled() const;
+
 		ShaderBindingInfo& getAllBindingInfo();
 
 		ShaderBindingInfo& getMipBindingInfo(const uint32_t mipSlice);
@@ -81,6 +89,10 @@ namespace Gear::Core::D3D12Resource
 		DXGI_FORMAT format;
 
 		uint32_t planeCount;
+
+		uint32_t sampleCount;
+
+		uint32_t sampleQuality;
 
 		struct States
 		{

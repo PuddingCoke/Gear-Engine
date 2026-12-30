@@ -31,7 +31,9 @@ namespace Gear::Core::D3D12Core
 		                         const D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType,
 		                         const uint32_t blendStateId,
 		                         const uint32_t rasterizerStateId,
-		                         const uint32_t depthStencilStateId);
+		                         const uint32_t depthStencilStateId,
+		                         const uint32_t sampleCount,
+		                         const uint32_t sampleQuality);
 
 		static void validateUIDBitCapacity();
 

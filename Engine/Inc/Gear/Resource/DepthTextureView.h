@@ -22,6 +22,11 @@ namespace Gear::Resource
 		//R16_TYPELESS
 		//R32G8X24_TYPELESS
 		//R24G8_TYPELESS
+		//多重采样时只支持
+		//D16_UNORM
+		//D24_UNORM_S8_UINT
+		//D32_FLOAT
+		//D32_FLOAT_S8X24_UINT
 		DepthTextureView(D3D12Resource::TexturePtr texturePtr,
 		                 const bool isTextureCube);
 
@@ -44,6 +49,8 @@ namespace Gear::Resource
 		D3D12Resource::Texture* getTexture() const;
 
 		DXGI_FORMAT getDSVFormat() const;
+
+		bool hasSRV() const;
 
 	private:
 

@@ -194,6 +194,15 @@ namespace Gear::Core
 		                                                            const uint32_t mipLevels,
 		                                                            const bool isTextureCube);
 
+		//创建仅作为DSV使用的多重采样深度纹理，sampleLevel表示采样数为2^sampleLevel
+		static Resource::DepthTextureViewPtr createMultisampledDepthTextureView(const uint32_t width,
+		                                                                        const uint32_t height,
+		                                                                        const DXGI_FORMAT resFormat,
+		                                                                        const uint32_t arraySize,
+		                                                                        const uint32_t sampleLevel,
+		                                                                        const bool isTextureCube,
+		                                                                        const uint32_t sampleQuality);
+
 		Resource::RenderTextureViewPtr createRenderTextureView(const Utils::File::Path& filePath,
 		                                                       const bool hasUAV = false,
 		                                                       const bool hasRTV = false);
@@ -216,6 +225,17 @@ namespace Gear::Core
 		                                                              DXGI_FORMAT uavFormat = FMT::UNKNOWN,
 		                                                              DXGI_FORMAT rtvFormat = FMT::UNKNOWN,
 		                                                              const float* const color = nullptr);
+
+		//创建仅作为RTV使用的多重采样纹理，sampleLevel表示采样数为2^sampleLevel
+		static Resource::RenderTextureViewPtr createMultisampledRenderTextureView(const uint32_t width,
+		                                                                          const uint32_t height,
+		                                                                          const DXGI_FORMAT resFormat,
+		                                                                          const uint32_t arraySize,
+		                                                                          const uint32_t sampleLevel,
+		                                                                          const bool isTextureCube,
+		                                                                          const DXGI_FORMAT rtvFormat,
+		                                                                          const uint32_t sampleQuality,
+		                                                                          const float* const color);
 
 		//创建仅用于图形管线的高级纹理
 		static Resource::RenderTextureViewPtr createGraphicsTexture(const uint32_t width,

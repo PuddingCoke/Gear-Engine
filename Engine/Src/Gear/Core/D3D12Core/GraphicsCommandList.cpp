@@ -286,6 +286,19 @@ namespace Gear::Core::D3D12Core
 		commandList->CopyTextureRegion(&dstLocation, 0, 0, 0, &srcLocation, nullptr);
 	}
 
+	void GraphicsCommandList::resolveSubresource(D3D12Resource::Texture* const dstTexture,
+	                                             const uint32_t dstSubresource,
+	                                             D3D12Resource::Texture* const srcTexture,
+	                                             const uint32_t srcSubresource,
+	                                             const DXGI_FORMAT format) const
+	{
+		commandList->ResolveSubresource(dstTexture->getResource(),
+		                                dstSubresource,
+		                                srcTexture->getResource(),
+		                                srcSubresource,
+		                                format);
+	}
+
 	void GraphicsCommandList::copyTextureRegion(const D3D12_TEXTURE_COPY_LOCATION* pDst,
 	                                            const uint32_t dstX,
 	                                            const uint32_t dstY,

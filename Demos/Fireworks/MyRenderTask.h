@@ -36,22 +36,35 @@ public:
 
 	MyRenderTask() :
 		batch(makeUnique<PrimitiveBatch>(context)),
-		accumulationTexture(ResourceManager::createRenderTextureView(
+		currentSkyColor{ 0.f, 0.f, 0.f, 1.f },
+		targetSkyColor{ 0.f, 0.f, 0.f, 1.f },
+		speed(0.f),
+		accumulationInitialized(false)
+	{
+		msaaSampleLevel = D3D12Core::SAMPLE::getMaxSampleLevel();
+
+		const uint32_t msaaSampleQuality = D3D12Core::SAMPLE::getMaxSampleQuality();
+
+		accumulationTexture = ResourceManager::createMultisampledRenderTextureView(
+			Graphics::getWidth(),
+			Graphics::getHeight(),
+			FMT::RGBA16F,
+			1,
+			msaaSampleLevel,
+			false,
+			FMT::RGBA16F,
+			msaaSampleQuality,
+			DirectX::Colors::Black);
+
+		resolveTexture = ResourceManager::createGraphicsTexture(
 			Graphics::getWidth(),
 			Graphics::getHeight(),
 			FMT::RGBA16F,
 			1,
 			1,
 			false,
-			FMT::RGBA16F,
-			FMT::UNKNOWN,
-			FMT::RGBA16F,
-			DirectX::Colors::Black)),
-		currentSkyColor{ 0.f, 0.f, 0.f, 1.f },
-		targetSkyColor{ 0.f, 0.f, 0.f, 1.f },
-		speed(0.f),
-		accumulationInitialized(false)
-	{
+			DirectX::Colors::Black);
+
 		Star::active = &starActive;
 
 		Star::pool = &starPool;
@@ -82,7 +95,9 @@ public:
 		                      .setPS(*burstFlashPS)
 		                      .build();
 
-		accumulationTexture->getTexture()->setName(L"Fireworks Accumulation Texture");
+		accumulationTexture->getTexture()->setName(L"Fireworks MSAA Accumulation Texture");
+
+		resolveTexture->getTexture()->setName(L"Fireworks Resolved Texture");
 	}
 
 	~MyRenderTask()
@@ -163,6 +178,8 @@ public:
 		ImGui::SliderFloat("Finale Interval", &finaleInterval, 0.05f, 1.f, "%.2fs");
 
 		ImGui::Text("Pending Launches: %d", static_cast<int>(pendingLaunches.size()));
+
+		ImGui::Text("MSAA: %ux", static_cast<unsigned>(1u << msaaSampleLevel));
 
 		ImGui::End();
 	}
@@ -259,7 +276,10 @@ protected:
 
 		context->clearDefRenderTarget(currentSkyColor);
 
-		additiveCompositeToBackBuffer(*accumulationTexture);
+		context->resolveSubresource(resolveTexture->getResolveDesc(0u),
+		                            accumulationTexture->getResolveDesc(0u));
+
+		additiveCompositeToBackBuffer(*resolveTexture);
 
 		if (hasVisibleStars)
 		{
@@ -888,6 +908,10 @@ private:
 	UniquePtr<PrimitiveBatch> batch;
 
 	RenderTextureViewPtr accumulationTexture;
+
+	RenderTextureViewPtr resolveTexture;
+
+	uint32_t msaaSampleLevel = 0u;
 
 	GraphicsStatePtr additiveBlitState;
 

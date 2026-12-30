@@ -47,7 +47,22 @@ public:
 	{
 		const float paperColor[4] = { 1.0f, 1.0f, 1.0f, 1.f };
 
-		accumulationTexture = ResourceManager::createGraphicsTexture(
+		msaaSampleLevel = D3D12Core::SAMPLE::getMaxSampleLevel();
+
+		const uint32_t msaaSampleQuality = D3D12Core::SAMPLE::getMaxSampleQuality();
+
+		accumulationTexture = ResourceManager::createMultisampledRenderTextureView(
+			Graphics::getWidth(),
+			Graphics::getHeight(),
+			FMT::RGBA8UN,
+			1,
+			msaaSampleLevel,
+			false,
+			FMT::RGBA8UN,
+			msaaSampleQuality,
+			paperColor);
+
+		resolveTexture = ResourceManager::createGraphicsTexture(
 			Graphics::getWidth(),
 			Graphics::getHeight(),
 			FMT::RGBA8UN,
@@ -55,6 +70,10 @@ public:
 			1,
 			false,
 			paperColor);
+
+		accumulationTexture->getTexture()->setName(L"FourierDrawing MSAA Accumulation Texture");
+
+		resolveTexture->getTexture()->setName(L"FourierDrawing Resolved Texture");
 
 		loadFourierData(L"fourier.json");
 
@@ -82,11 +101,12 @@ public:
 			            completedCount);
 			ImGui::Text("samples: %d   coeffs: %d", c.sampleCount, static_cast<int>(c.coeffs.size()));
 			ImGui::Text("image: %.0f x %.0f", imageWidth, imageHeight);
+			ImGui::Text("MSAA: %ux", static_cast<unsigned>(1u << msaaSampleLevel));
 			ImGui::ProgressBar(static_cast<float>(time) / static_cast<float>(c.sampleCount));
 		}
 
 		ImGui::SliderInt("steps / frame", &stepsPerFrame, 1, 64);
-		ImGui::SliderFloat("line width", &lineWidth, 0.5f, 8.f);
+		ImGui::SliderFloat("line width (image px)", &lineWidth, 0.5f, 8.f);
 		ImGui::SliderFloat("margin", &margin, 0.5f, 1.f);
 		ImGui::Checkbox("show epicycles", &showEpicycles);
 		ImGui::SliderInt("epicycle limit (0=all)", &epicycleLimit, 0, 1024);
@@ -130,9 +150,11 @@ protected:
 		const float offsetX = (canvasW - drawW) * 0.5f;
 		const float offsetY = (canvasH - drawH) * 0.5f;
 
-		const float inkR = 0.211f;
-		const float inkG = 0.211f;
-		const float inkB = 0.211f;
+		const float inkR = 0.0f;
+		const float inkG = 0.0f;
+		const float inkB = 0.0f;
+
+		const float strokeWidth = lineWidth * scale;
 
 		struct Segment
 		{
@@ -216,15 +238,18 @@ protected:
 				for (const Segment& seg : segments)
 				{
 					batch->drawRoundCapLine(seg.a.x, seg.a.y, seg.b.x, seg.b.y,
-					                        lineWidth, inkR, inkG, inkB, 1.f);
+					                        strokeWidth, inkR, inkG, inkB, 1.f);
 				}
 
 				batch->flush();
 			}
 		}
 
-		// 把持久化累积纹理整体 blit 到后备缓冲
-		blit(*accumulationTexture);
+		// 把多重采样累积纹理解析到单采样纹理，再 blit 到后备缓冲
+		context->resolveSubresource(resolveTexture->getResolveDesc(0u),
+		                            accumulationTexture->getResolveDesc(0u));
+
+		blit(*resolveTexture);
 
 		// 在独立的后备缓冲 pass 中绘制当前轮廓的本轮（Epicycle）圆圈链
 		if (showEpicycles && !contours.empty())
@@ -443,6 +468,10 @@ private:
 	UniquePtr<PrimitiveBatch> batch;
 
 	RenderTextureViewPtr accumulationTexture;
+
+	RenderTextureViewPtr resolveTexture;
+
+	uint32_t msaaSampleLevel = 0u;
 
 	float imageWidth;
 

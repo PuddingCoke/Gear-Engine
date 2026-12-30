@@ -258,6 +258,12 @@ namespace Gear::Core
 		//调用顺序：在 begin()/end() 之间调用；按入队顺序在 end() 中执行（会早于之后 flush 出来的 draw 状态命令），重复调用会依次执行多条清理命令
 		void clearDefRenderTarget(const float clearValue[4]);
 
+		//将多重采样源纹理解析到单采样目标纹理
+		//调用顺序：在 begin()/end() 之间调用，建议紧跟在对应绘制PASS的draw之后；会立即入队，在end()中按入队顺序执行
+		//生成命令前会校验源/目标mip尺寸、格式等；异常时不生成命令，Debug模式下会输出警告并说明原因
+		void resolveSubresource(const Resource::ResolveSubresourceDesc& dstDesc,
+		                        const Resource::ResolveSubresourceDesc& srcDesc);
+
 		//请求清理一个渲染目标视图，延迟到下一个合法 draw()/drawIndexed()/dispatch*() 前执行
 		//调用顺序：在 begin()/end() 之间调用即可；实际会在 end() 中、对应 draw/dispatch 之前执行；若帧内没有后续 draw/dispatch，则在 end() 帧尾执行；若同一批次重复请求清理同一资源，后写覆盖先写（Debug 警告）
 		//异常/冲突：若资源同时被用作深度模板或 UAV，该清理请求会被丢弃（Debug 警告）

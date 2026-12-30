@@ -25,6 +25,33 @@ public:
 		frameCount(0),
 		timer(0.004f)
 	{
+		msaaSampleLevel = D3D12Core::SAMPLE::getMaxSampleLevel();
+
+		const uint32_t msaaSampleQuality = D3D12Core::SAMPLE::getMaxSampleQuality();
+
+		accumulationTexture = ResourceManager::createMultisampledRenderTextureView(
+			Graphics::getWidth(),
+			Graphics::getHeight(),
+			FMT::RGBA8UN,
+			1,
+			msaaSampleLevel,
+			false,
+			FMT::RGBA8UN,
+			msaaSampleQuality,
+			DirectX::Colors::Black);
+
+		resolveTexture = ResourceManager::createGraphicsTexture(
+			Graphics::getWidth(),
+			Graphics::getHeight(),
+			FMT::RGBA8UN,
+			1,
+			1,
+			false,
+			DirectX::Colors::Black);
+
+		accumulationTexture->getTexture()->setName(L"TimeTableCardioid MSAA Render Texture");
+
+		resolveTexture->getTexture()->setName(L"TimeTableCardioid Resolved Texture");
 	}
 
 	~MyRenderTask()
@@ -35,6 +62,7 @@ public:
 	{
 		ImGui::Begin("Batch Testing");
 		ImGui::SliderFloat("circle width", &circleWidth, 0.1f, 100.f);
+		ImGui::Text("MSAA: %ux", static_cast<unsigned>(1u << msaaSampleLevel));
 		ImGui::End();
 	}
 
@@ -51,11 +79,11 @@ protected:
 			d1 += 50ULL;
 		}
 
-		context->setDefRenderTarget();
+		context->setRenderTargets({ accumulationTexture->getRTVMip(0) }, {});
 
-		context->clearDefRenderTarget(DirectX::Colors::Black);
+		context->setViewportSimple(accumulationTexture->get2Dimension());
 
-		context->setViewportSimple(Graphics::getWidth(), Graphics::getHeight());
+		context->clearRenderTarget(accumulationTexture->getRTVMip(0), DirectX::Colors::Black);
 
 		Color color = Color::hsvToRgb({ hue, 1.f, 1.f });
 
@@ -92,6 +120,11 @@ protected:
 
 		batch->flush();
 
+		context->resolveSubresource(resolveTexture->getResolveDesc(0u),
+		                            accumulationTexture->getResolveDesc(0u));
+
+		blit(*resolveTexture);
+
 		batch->endFrame();
 
 		if (frameCount++ == frameLimit)
@@ -109,6 +142,12 @@ private:
 	static constexpr int frameLimit = 6;
 
 	UniquePtr<PrimitiveBatch> batch;
+
+	RenderTextureViewPtr accumulationTexture;
+
+	RenderTextureViewPtr resolveTexture;
+
+	uint32_t msaaSampleLevel = 0u;
 
 	Cardioid cardioid;
 

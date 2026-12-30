@@ -17,6 +17,7 @@ namespace Gear::Resource
 	//texture2darray
 	//texture2d
 	//SRV/RTV/UAV
+	//多重采样纹理不能有 SRV 和 UAV，只能创建 RTV
 	class RenderTextureView : public ResourceBase
 	{
 	public:
@@ -51,9 +52,13 @@ namespace Gear::Resource
 
 		DXGI_FORMAT getUAVFormat() const;
 
+		bool hasSRV() const;
+
 		bool hasRTV() const;
 
 		bool hasUAV() const;
+
+		ResolveSubresourceDesc getResolveDesc(const uint32_t mipSlice = 0u) const;
 
 		DirectX::XMUINT3 get3Dimension(const uint32_t mipSlice = 0u) const;
 
@@ -61,9 +66,13 @@ namespace Gear::Resource
 
 	private:
 
+		const DXGI_FORMAT srvFormat;
+
 		const DXGI_FORMAT rtvFormat;
 
 		const DXGI_FORMAT uavFormat;
+
+		DXGI_FORMAT resolveFormat;
 
 		uint32_t allSRVIndex;
 

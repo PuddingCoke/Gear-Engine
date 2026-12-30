@@ -2,6 +2,8 @@
 
 #include <Gear/Core/D3D12Core/RenderStatePool.h>
 
+#include <Gear/Core/D3D12Core/Sample.h>
+
 #include <Gear/Core/TOPOLOGY.h>
 
 #include <Gear/Core/FMT.h>
@@ -49,7 +51,8 @@ namespace Gear::Core::D3D12Core
 
 		const uint64_t maxBitsRequired =
 			static_cast<uint64_t>(D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT) * FMT::getRTVFormatBits() +
-			FMT::getDSVFormatBits() + TOPOLOGY::TYPE::getTopologyTypeBits();
+			FMT::getDSVFormatBits() + TOPOLOGY::TYPE::getTopologyTypeBits() +
+			SAMPLE::getSampleCountBits() + SAMPLE::getSampleQualityBits();
 
 		if (maxBitsRequired > bitsInTotal)
 		{
@@ -65,8 +68,20 @@ namespace Gear::Core::D3D12Core
 	                                        const D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType,
 	                                        const uint32_t blendStateId,
 	                                        const uint32_t rasterizerStateId,
-	                                        const uint32_t depthStencilStateId)
+	                                        const uint32_t depthStencilStateId,
+	                                        const uint32_t sampleCount,
+	                                        const uint32_t sampleQuality)
 	{
+		if (!SAMPLE::isValidSampleCount(sampleCount))
+		{
+			THROWLOG(LOGERROR() << "不支持的采样数" << sampleCount);
+		}
+
+		if (!SAMPLE::isValidSampleQuality(sampleQuality))
+		{
+			THROWLOG(LOGERROR() << "不支持的采样质量" << sampleQuality);
+		}
+
 		if (!numRenderTargets && dsvFormat == FMT::UNKNOWN)
 		{
 			THROWLOG(LOGERROR() << "侦测到必要的" << TOSTRING(setRenderTargets) << "指令未调用");
@@ -87,6 +102,10 @@ namespace Gear::Core::D3D12Core
 		graphicsDesc.DSVFormat = dsvFormat;
 
 		graphicsDesc.PrimitiveTopologyType = topologyType;
+
+		graphicsDesc.SampleDesc.Count = sampleCount;
+
+		graphicsDesc.SampleDesc.Quality = sampleQuality;
 
 		const PipelineStateKey key{ getUID(), blendStateId, rasterizerStateId, depthStencilStateId };
 
@@ -168,6 +187,16 @@ namespace Gear::Core::D3D12Core
 		        << offsetBits);
 
 		offsetBits += TOPOLOGY::TYPE::getTopologyTypeBits();
+
+		uid |= (static_cast<uint64_t>(SAMPLE::getSampleCountIndex(graphicsDesc.SampleDesc.Count))
+		        << offsetBits);
+
+		offsetBits += SAMPLE::getSampleCountBits();
+
+		uid |= (static_cast<uint64_t>(SAMPLE::getSampleQualityIndex(graphicsDesc.SampleDesc.Quality))
+		        << offsetBits);
+
+		offsetBits += SAMPLE::getSampleQualityBits();
 
 		return uid;
 	}

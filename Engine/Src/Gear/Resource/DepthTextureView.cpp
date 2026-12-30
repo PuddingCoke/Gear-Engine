@@ -20,6 +20,20 @@ namespace Gear::Resource
 
 		const uint32_t arraySize = texture->getArraySize();
 
+		const bool isMultisampled = texture->isMultisampled();
+
+		if (isMultisampled)
+		{
+			const DXGI_FORMAT format = texture->getFormat();
+
+			if (format != FMT::D16UN && format != FMT::D24UNS8UI && format != FMT::D32F &&
+			    format != FMT::D32FS8X24UI)
+			{
+				THROWLOG(LOGERROR() << "多重采样深度模板纹理的格式只能为 D16_UNORM、D24_UNORM_S8_UINT、"
+				                       "D32_FLOAT 或 D32_FLOAT_S8X24_UINT！");
+			}
+		}
+
 		switch (texture->getFormat())
 		{
 		case FMT::D32F:
@@ -51,9 +65,9 @@ namespace Gear::Resource
 			break;
 		}
 
-		const bool hasDepthSRV = (depthSRVFormat != FMT::UNKNOWN);
+		const bool hasDepthSRV = (!isMultisampled) && (depthSRVFormat != FMT::UNKNOWN);
 
-		const bool hasStencilSRV = (stencilSRVFormat != FMT::UNKNOWN);
+		const bool hasStencilSRV = (!isMultisampled) && (stencilSRVFormat != FMT::UNKNOWN);
 
 		//创建DSV
 		{
@@ -67,10 +81,24 @@ namespace Gear::Resource
 
 				D3D12_DEPTH_STENCIL_VIEW_DESC desc = {};
 
-				if (arraySize > 1)
+				desc.Format = dsvFormat;
+
+				if (isMultisampled)
+				{
+					if (arraySize > 1u)
+					{
+						desc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY;
+						desc.Texture2DMSArray.FirstArraySlice = 0;
+						desc.Texture2DMSArray.ArraySize = arraySize;
+					}
+					else
+					{
+						desc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DMS;
+					}
+				}
+				else if (arraySize > 1u)
 				{
 					desc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
-					desc.Format = dsvFormat;
 					desc.Texture2DArray.ArraySize = arraySize;
 					desc.Texture2DArray.FirstArraySlice = 0;
 					desc.Texture2DArray.MipSlice = i;
@@ -78,7 +106,6 @@ namespace Gear::Resource
 				else
 				{
 					desc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-					desc.Format = dsvFormat;
 					desc.Texture2D.MipSlice = i;
 				}
 
@@ -475,5 +502,10 @@ namespace Gear::Resource
 	DXGI_FORMAT DepthTextureView::getDSVFormat() const
 	{
 		return dsvFormat;
+	}
+
+	bool DepthTextureView::hasSRV() const
+	{
+		return !depthSRVMipIndices.empty() || !stencilSRVMipIndices.empty();
 	}
 }

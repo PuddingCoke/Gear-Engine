@@ -348,6 +348,10 @@ namespace Gear::Core::FMT
 
 	PlaneCountType getPlaneCount(const DXGI_FORMAT format);
 
+	bool isTypeLessFormat(const DXGI_FORMAT format);
+
+	bool isValidResolveFormat(const DXGI_FORMAT format);
+
 	FormatIndexType getRTVFormatIndex(const DXGI_FORMAT format);
 
 	FormatIndexType getDSVFormatIndex(const DXGI_FORMAT format);
