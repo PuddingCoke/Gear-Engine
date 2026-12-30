@@ -1,0 +1,10 @@
+{
+  "threshold": 20,
+  "illumination": 0.036,
+  "blur": 0.4,
+  "close_radius": 0,
+  "open_radius": 0,
+  "min_area": 40.0,
+  "simplify": 0.8,
+  "invert": false
+}
