@@ -422,6 +422,10 @@ namespace Gear::Core
 
 		uint64_t cachedRenderTargetFormatsPtrOffset;
 
+		//记录当前已绑定的渲染目标描述在 renderTargetDescs 中的位置
+		//ptrOffset 为 UINT64_MAX 表示当前没有绑定自定义渲染目标
+		uint64_t cachedRenderTargetResourcesPtrOffset;
+
 		uint32_t cachedNumRenderTargets;
 
 		DXGI_FORMAT cachedDepthStencilFormat;
@@ -544,10 +548,6 @@ namespace Gear::Core
 		Utils::BitmaskArray<Resource::VertexBufferDesc::TransitionDesc,
 		                    D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT>
 			vertexBufferResources{ TOSTRING(vertexBufferResources) };
-
-		Utils::StaticVector<Resource::RenderTargetDesc::TransitionDesc,
-		                    D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT>
-			renderTargetResources{ TOSTRING(renderTargetResources) };
 
 		Utils::BitmaskArray<Resource::DepthStencilDesc::TransitionDesc, 1> depthStencilResource{ TOSTRING(
 			depthStencilResource) };

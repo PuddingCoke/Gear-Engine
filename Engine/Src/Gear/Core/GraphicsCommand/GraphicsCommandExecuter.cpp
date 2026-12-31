@@ -89,9 +89,8 @@ namespace Gear::Core
 
 	static constexpr bool isSameViewport(const D3D12_VIEWPORT& lhs, const D3D12_VIEWPORT& rhs)
 	{
-		return lhs.TopLeftX == rhs.TopLeftX && lhs.TopLeftY == rhs.TopLeftY &&
-		       lhs.Width == rhs.Width && lhs.Height == rhs.Height &&
-		       lhs.MinDepth == rhs.MinDepth && lhs.MaxDepth == rhs.MaxDepth;
+		return lhs.TopLeftX == rhs.TopLeftX && lhs.TopLeftY == rhs.TopLeftY && lhs.Width == rhs.Width &&
+		       lhs.Height == rhs.Height && lhs.MinDepth == rhs.MinDepth && lhs.MaxDepth == rhs.MaxDepth;
 	}
 
 	static constexpr bool isSameScissorRect(const D3D12_RECT& lhs, const D3D12_RECT& rhs)
@@ -103,6 +102,13 @@ namespace Gear::Core
 	GraphicsCommandExecuter::GraphicsCommandExecuter() :
 		commandList(makeUnique<D3D12Core::GraphicsCommandList>()),
 		switchGraphicsPipelineState(false),
+		cachedRenderTargetFormatsPtrOffset(0ull),
+		cachedRenderTargetResourcesPtrOffset(UINT64_MAX),
+		cachedNumRenderTargets(0u),
+		cachedDepthStencilFormat(FMT::UNKNOWN),
+		cachedSampleCount(1u),
+		cachedSampleQuality(0u),
+		cachedPrimitiveTopologyType(D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED),
 		blendStateOverride(D3D12Core::INVALID_STATE_ID),
 		rasterizerStateOverride(D3D12Core::INVALID_STATE_ID),
 		depthStencilStateOverride(D3D12Core::INVALID_STATE_ID)
@@ -112,9 +118,9 @@ namespace Gear::Core
 			rootConstantResources[i].setSubsetPredicate(
 				rootConstantUAVSubsetIndex,
 				[](const Resource::ShaderResourceDesc::TransitionDesc& desc)
-				{
-					return desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV;
-				});
+			{
+				return desc.state == Resource::ShaderResourceDesc::TransitionDesc::UAV;
+			});
 		}
 
 		resetTrackedStates();
@@ -290,20 +296,28 @@ namespace Gear::Core
 	{
 		switchGraphicsPipelineState = true;
 
+		//解绑旧集合中的全部渲染目标并排空
+		if (cachedRenderTargetResourcesPtrOffset != UINT64_MAX)
+		{
+			const uint64_t oldDescsPtrOffset = cachedRenderTargetResourcesPtrOffset;
+
+			for (uint32_t i = 0; i < cachedNumRenderTargets; i++)
+			{
+				const Resource::RenderTargetDesc::TransitionDesc& oldDesc =
+					renderTargetDescs[oldDescsPtrOffset + i];
+
+				if (oldDesc.texture)
+				{
+					oldDesc.texture->getMipBindingInfo(oldDesc.mipSlice).unbindFromRenderTarget();
+				}
+			}
+		}
+
 		cachedRenderTargetFormatsPtrOffset = renderTargetFormatsPtrOffset;
 
 		cachedNumRenderTargets = numRenderTargets;
 
-		//解绑旧集合中的全部渲染目标并排空
-		for (const auto& oldDesc : renderTargetResources)
-		{
-			if (oldDesc.texture)
-			{
-				oldDesc.texture->getMipBindingInfo(oldDesc.mipSlice).unbindFromRenderTarget();
-			}
-		}
-
-		renderTargetResources.clear();
+		cachedRenderTargetResourcesPtrOffset = renderTargetDescsPtrOffset;
 
 		uint32_t sampleCount = 1u;
 
@@ -316,8 +330,6 @@ namespace Gear::Core
 		{
 			const Resource::RenderTargetDesc::TransitionDesc& desc =
 				renderTargetDescs[renderTargetDescsPtrOffset + i];
-
-			renderTargetResources.push(desc);
 
 			if (desc.texture == nullptr)
 			{
@@ -421,15 +433,23 @@ namespace Gear::Core
 	void GraphicsCommandExecuter::setDefRenderTarget(const uint64_t renderTargetFormatsPtrOffset)
 	{
 		//默认渲染目标不经过 RTV 描述，解绑旧的渲染目标即可
-		for (const auto& desc : renderTargetResources)
+		if (cachedRenderTargetResourcesPtrOffset != UINT64_MAX)
 		{
-			if (desc.texture)
-			{
-				desc.texture->getMipBindingInfo(desc.mipSlice).unbindFromRenderTarget();
-			}
-		}
+			const uint64_t oldDescsPtrOffset = cachedRenderTargetResourcesPtrOffset;
 
-		renderTargetResources.clear();
+			for (uint32_t i = 0; i < cachedNumRenderTargets; i++)
+			{
+				const Resource::RenderTargetDesc::TransitionDesc& oldDesc =
+					renderTargetDescs[oldDescsPtrOffset + i];
+
+				if (oldDesc.texture)
+				{
+					oldDesc.texture->getMipBindingInfo(oldDesc.mipSlice).unbindFromRenderTarget();
+				}
+			}
+
+			cachedRenderTargetResourcesPtrOffset = UINT64_MAX;
+		}
 
 		//默认渲染目标不携带深度模板缓冲，解绑当前绑定的深度模板缓冲
 		if (!depthStencilResource.empty())
@@ -563,8 +583,7 @@ namespace Gear::Core
 		}
 	}
 
-	void GraphicsCommandExecuter::setViewports(const uint64_t viewportsPtrOffset,
-	                                           const uint32_t numViewports)
+	void GraphicsCommandExecuter::setViewports(const uint64_t viewportsPtrOffset, const uint32_t numViewports)
 	{
 		if (viewportsPtrOffset > viewports.size() || numViewports > viewports.size() - viewportsPtrOffset)
 		{
@@ -756,6 +775,8 @@ namespace Gear::Core
 
 		cachedRenderTargetFormatsPtrOffset = 0ull;
 
+		cachedRenderTargetResourcesPtrOffset = UINT64_MAX;
+
 		cachedNumRenderTargets = 0u;
 
 		cachedDepthStencilFormat = FMT::UNKNOWN;
@@ -821,12 +842,11 @@ namespace Gear::Core
 			filterPendingClears();
 
 #ifdef _DEBUG
-			if (!renderTargetClearsNeedTempState.empty() ||
-			    !depthStencilClearsNeedTempState.empty() ||
+			if (!renderTargetClearsNeedTempState.empty() || !depthStencilClearsNeedTempState.empty() ||
 			    !unorderedAccessClearsNeedTempState.empty())
 			{
 				LOGWARNING() << "侦测到帧尾清理请求需要临时状态清理，可能资源绑定状态未被正确重置，"
-				                "这些清理请求将被跳过";
+								"这些清理请求将被跳过";
 			}
 #endif
 
@@ -855,8 +875,7 @@ namespace Gear::Core
 		//因此先记录之前仍可能留在 D3D12 上的绑定，重置后再登记为待解绑任务，避免用户未重新绑定时误用残留绑定
 		const bool hasIndexBuffer = !indexBufferResource.empty() || pendingResetIndexBuffer;
 
-		const uint32_t oldVertexBufferMask =
-			vertexBufferResources.getMask() | pendingResetVertexBufferMask;
+		const uint32_t oldVertexBufferMask = vertexBufferResources.getMask() | pendingResetVertexBufferMask;
 
 		//第三方 API 直接改动了 D3D12 状态，这里只清理状态机的 pending 登记，不需要提交资源状态转变
 		for (D3D12Resource::ShaderBindingInfo* const bindingInfo : checkBindingInfos)
@@ -957,14 +976,12 @@ namespace Gear::Core
 		vertexBufferViews.push_back(view);
 	}
 
-	void GraphicsCommandExecuter::pushViewports(const D3D12_VIEWPORT* const srcBegin,
-	                                            const uint32_t count)
+	void GraphicsCommandExecuter::pushViewports(const D3D12_VIEWPORT* const srcBegin, const uint32_t count)
 	{
 		viewports.insert(viewports.end(), srcBegin, srcBegin + count);
 	}
 
-	void GraphicsCommandExecuter::pushScissorRects(const D3D12_RECT* const srcBegin,
-	                                               const uint32_t count)
+	void GraphicsCommandExecuter::pushScissorRects(const D3D12_RECT* const srcBegin, const uint32_t count)
 	{
 		scissorRects.insert(scissorRects.end(), srcBegin, srcBegin + count);
 	}
@@ -1106,30 +1123,30 @@ namespace Gear::Core
 		{
 			rootConstantResources[shaderIndex].forEach(
 				[this](const uint32_t, const Resource::ShaderResourceDesc::TransitionDesc& desc)
-				{
-					resetResourceBindingInfo(desc);
-				});
+			{
+				resetResourceBindingInfo(desc);
+			});
 
 			rootConstantResources[shaderIndex].clear();
 		}
 
 		rootConstantBufferResources.forEach(
 			[this](const uint32_t, const Resource::IndexTableDesc::TransitionDesc& indexTableDesc)
+		{
+			//根常量缓冲槽位上的 buffer：普通 CBV 或索引表的 CBuffer
+			resetBufferBindingInfo(indexTableDesc.cbufferTransitionDesc.buffer);
+
+			//索引表索引的资源
+			if (indexTableDesc.resourceTransitionDescs && indexTableDesc.numResourceTransitionDescs)
 			{
-				//根常量缓冲槽位上的 buffer：普通 CBV 或索引表的 CBuffer
-				resetBufferBindingInfo(indexTableDesc.cbufferTransitionDesc.buffer);
+				const uint64_t numResourceDescs = *indexTableDesc.numResourceTransitionDescs;
 
-				//索引表索引的资源
-				if (indexTableDesc.resourceTransitionDescs && indexTableDesc.numResourceTransitionDescs)
+				for (uint64_t descIndex = 0; descIndex < numResourceDescs; descIndex++)
 				{
-					const uint64_t numResourceDescs = *indexTableDesc.numResourceTransitionDescs;
-
-					for (uint64_t descIndex = 0; descIndex < numResourceDescs; descIndex++)
-					{
-						resetResourceBindingInfo(indexTableDesc.resourceTransitionDescs[descIndex]);
-					}
+					resetResourceBindingInfo(indexTableDesc.resourceTransitionDescs[descIndex]);
 				}
-			});
+			}
+		});
 
 		rootConstantBufferResources.clear();
 
@@ -1168,18 +1185,24 @@ namespace Gear::Core
 		//恢复顶点缓冲
 		vertexBufferResources.forEach(
 			[this](const uint32_t slot, const Resource::VertexBufferDesc::TransitionDesc& desc)
-			{
-				bindWindowState(desc, slot);
-			});
+		{
+			bindWindowState(desc, slot);
+		});
 
 		//恢复渲染目标
-		for (uint32_t i = 0; i < static_cast<uint32_t>(renderTargetResources.size()); i++)
+		if (cachedRenderTargetResourcesPtrOffset != UINT64_MAX)
 		{
-			const Resource::RenderTargetDesc::TransitionDesc& desc = renderTargetResources[i];
+			const uint64_t descsPtrOffset = cachedRenderTargetResourcesPtrOffset;
 
-			if (desc.texture)
+			for (uint32_t i = 0; i < cachedNumRenderTargets; i++)
 			{
-				bindWindowState(desc, i);
+				const Resource::RenderTargetDesc::TransitionDesc& desc =
+					renderTargetDescs[descsPtrOffset + i];
+
+				if (desc.texture)
+				{
+					bindWindowState(desc, i);
+				}
 			}
 		}
 
@@ -1263,12 +1286,12 @@ namespace Gear::Core
 		//解除顶点缓冲
 		vertexBufferResources.forEach(
 			[this](const uint32_t slot, const Resource::VertexBufferDesc::TransitionDesc& desc)
+		{
+			if (D3D12Resource::Buffer* const buffer = desc.buffer)
 			{
-				if (D3D12Resource::Buffer* const buffer = desc.buffer)
-				{
-					buffer->getBindingInfo().unbindFromVertexBuffer(slot);
-				}
-			});
+				buffer->getBindingInfo().unbindFromVertexBuffer(slot);
+			}
+		});
 
 		if (flushStates)
 		{
@@ -1278,17 +1301,25 @@ namespace Gear::Core
 		}
 
 		//解除渲染目标
-		for (const auto& desc : renderTargetResources)
+		if (cachedRenderTargetResourcesPtrOffset != UINT64_MAX)
 		{
-			if (desc.texture)
-			{
-				desc.texture->getMipBindingInfo(desc.mipSlice).unbindFromRenderTarget();
-			}
-		}
+			const uint64_t descsPtrOffset = cachedRenderTargetResourcesPtrOffset;
 
-		if (flushStates)
-		{
-			renderTargetResources.clear();
+			for (uint32_t i = 0; i < cachedNumRenderTargets; i++)
+			{
+				const Resource::RenderTargetDesc::TransitionDesc& desc =
+					renderTargetDescs[descsPtrOffset + i];
+
+				if (desc.texture)
+				{
+					desc.texture->getMipBindingInfo(desc.mipSlice).unbindFromRenderTarget();
+				}
+			}
+
+			if (flushStates)
+			{
+				cachedRenderTargetResourcesPtrOffset = UINT64_MAX;
+			}
 		}
 
 		//解除深度模板缓冲
@@ -1335,7 +1366,8 @@ namespace Gear::Core
 				continue;
 			}
 
-			ShaderBindingInfo& bindingInfo = transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
+			ShaderBindingInfo& bindingInfo =
+				transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
 
 			const ShaderBindingInfo::Usage currentUsage = bindingInfo.getCurrentUsage();
 
@@ -1388,7 +1420,8 @@ namespace Gear::Core
 				continue;
 			}
 
-			ShaderBindingInfo& bindingInfo = transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
+			ShaderBindingInfo& bindingInfo =
+				transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
 
 			const ShaderBindingInfo::Usage currentUsage = bindingInfo.getCurrentUsage();
 
@@ -1434,8 +1467,7 @@ namespace Gear::Core
 
 		for (const ClearUnorderedAccessDesc& clear : pendingUnorderedAccessClears)
 		{
-			const Resource::UnorderedAccessDesc::TransitionDesc& transitionDesc =
-				clear.desc.transitionDesc;
+			const Resource::UnorderedAccessDesc::TransitionDesc& transitionDesc = clear.desc.transitionDesc;
 
 			ShaderBindingInfo* bindingInfo = nullptr;
 
@@ -1531,8 +1563,7 @@ namespace Gear::Core
 				transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
 
 			//targetUsage不为NONE时，后续的绑定更新/insertUAVBarriers会负责恢复状态，不需要再通过dirty列表恢复
-			if (bindingInfo.getTargetUsage() == ShaderBindingInfo::Usage::NONE &&
-			    bindingInfo.markDirty())
+			if (bindingInfo.getTargetUsage() == ShaderBindingInfo::Usage::NONE && bindingInfo.markDirty())
 			{
 				pushToDirtyList(
 					TextureBindingInfo{ transitionDesc.texture, transitionDesc.mipSlice, &bindingInfo });
@@ -1549,8 +1580,7 @@ namespace Gear::Core
 				transitionDesc.texture->getMipBindingInfo(transitionDesc.mipSlice);
 
 			//targetUsage不为NONE时，后续的绑定更新/insertUAVBarriers会负责恢复状态，不需要再通过dirty列表恢复
-			if (bindingInfo.getTargetUsage() == ShaderBindingInfo::Usage::NONE &&
-			    bindingInfo.markDirty())
+			if (bindingInfo.getTargetUsage() == ShaderBindingInfo::Usage::NONE && bindingInfo.markDirty())
 			{
 				pushToDirtyList(
 					TextureBindingInfo{ transitionDesc.texture, transitionDesc.mipSlice, &bindingInfo });
@@ -1569,8 +1599,7 @@ namespace Gear::Core
 		//因此只有 targetUsage 为 NONE 且 currentUsage 为其他用途时才需要 markDirty。
 		for (const ClearUnorderedAccessDesc& clear : unorderedAccessClearsNeedTempState)
 		{
-			const Resource::UnorderedAccessDesc::TransitionDesc& transitionDesc =
-				clear.desc.transitionDesc;
+			const Resource::UnorderedAccessDesc::TransitionDesc& transitionDesc = clear.desc.transitionDesc;
 
 			if (transitionDesc.type == Resource::UnorderedAccessDesc::TransitionDesc::BUFFER)
 			{
@@ -1623,12 +1652,8 @@ namespace Gear::Core
 		{
 			if (clear.flags)
 			{
-				commandList->clearDepthStencil(clear.desc.dsvHandle,
-				                               clear.flags,
-				                               clear.depth,
-				                               clear.stencil,
-				                               0,
-				                               nullptr);
+				commandList->clearDepthStencil(
+					clear.desc.dsvHandle, clear.flags, clear.depth, clear.stencil, 0, nullptr);
 			}
 		}
 
@@ -1657,12 +1682,8 @@ namespace Gear::Core
 		{
 			if (clear.flags)
 			{
-				commandList->clearDepthStencil(clear.desc.dsvHandle,
-				                               clear.flags,
-				                               clear.depth,
-				                               clear.stencil,
-				                               0,
-				                               nullptr);
+				commandList->clearDepthStencil(
+					clear.desc.dsvHandle, clear.flags, clear.depth, clear.stencil, 0, nullptr);
 			}
 		}
 
@@ -1993,8 +2014,7 @@ namespace Gear::Core
 			return;
 		}
 
-		unbindResourceBindingInfo<ShaderBindingSource::RootConstantSlot>(
-			shaderType, slot, resources[slot]);
+		unbindResourceBindingInfo<ShaderBindingSource::RootConstantSlot>(shaderType, slot, resources[slot]);
 
 		resources.erase(slot);
 	}
@@ -2302,22 +2322,22 @@ namespace Gear::Core
 			rootConstantResources[shaderIndex].forEachSubset(
 				rootConstantUAVSubsetIndex,
 				[this](const uint32_t, const Resource::ShaderResourceDesc::TransitionDesc& desc)
+			{
+				if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
 				{
-					if (desc.type == Resource::ShaderResourceDesc::TransitionDesc::BUFFER)
-					{
-						commandList->trackAndSetResourceState(desc.bufferDesc.buffer,
-						                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+					commandList->trackAndSetResourceState(desc.bufferDesc.buffer,
+					                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 
-						commandList->trackAndSetResourceState(desc.bufferDesc.counterBuffer,
-						                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-					}
-					else
-					{
-						commandList->trackAndSetResourceState(desc.textureDesc.texture,
-						                                      desc.textureDesc.mipSlice,
-						                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-					}
-				});
+					commandList->trackAndSetResourceState(desc.bufferDesc.counterBuffer,
+					                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				}
+				else
+				{
+					commandList->trackAndSetResourceState(desc.textureDesc.texture,
+					                                      desc.textureDesc.mipSlice,
+					                                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				}
+			});
 		}
 
 		//索引表里的 UAV 同样需要插入屏障
