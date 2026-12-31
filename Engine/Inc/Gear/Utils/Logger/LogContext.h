@@ -13,6 +13,10 @@
 
 #include <condition_variable>
 
+#include <cstddef>
+
+#include <ctime>
+
 #include <array>
 
 #include <type_traits>
@@ -93,6 +97,17 @@ namespace Gear::Utils::Logger
 		//双精度浮点数
 		void packArgument(const double_t& arg);
 
+		//指针类型
+		template<typename T>
+			requires (std::is_pointer_v<T> &&
+			          !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, char> &&
+			          !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, wchar_t> &&
+			          !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, char8_t>)
+		void packArgument(const T& arg);
+
+		//空指针
+		void packArgument(std::nullptr_t);
+
 		//文件路径
 		void packArgument(const File::Path& arg);
 
@@ -130,6 +145,9 @@ namespace Gear::Utils::Logger
 		//改变显示颜色
 		void setDisplayColor(const LogColor& color);
 
+		//输出指针地址
+		void packPointer(uintptr_t address);
+
 		LogType logType;
 
 		LogIntegerMode integerMode;
@@ -157,6 +175,10 @@ namespace Gear::Utils::Logger
 		static constexpr uint64_t convertBufferLength = 512ull;
 
 		char convertBuffer[convertBufferLength];
+
+		time_t cachedTime = -1;
+
+		char timeStampBuffer[64] = {};
 	};
 
 	template<typename Arg>
@@ -168,6 +190,16 @@ namespace Gear::Utils::Logger
 		sprintf_s(convertBuffer, convertBufferLength, "%.*f ", floatPrecision.precision, arg);
 
 		*messageStr += convertBuffer;
+	}
+
+	template<typename T>
+		requires (std::is_pointer_v<T> &&
+		          !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, char> &&
+		          !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, wchar_t> &&
+		          !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, char8_t>)
+	inline void LogContext::packArgument(const T& arg)
+	{
+		packPointer(reinterpret_cast<uintptr_t>(arg));
 	}
 }
 

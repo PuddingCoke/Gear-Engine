@@ -29,25 +29,18 @@ public:
 
 		const uint32_t msaaSampleQuality = D3D12Core::SAMPLE::getMaxSampleQuality();
 
-		accumulationTexture = ResourceManager::createMultisampledRenderTextureView(
-			Graphics::getWidth(),
-			Graphics::getHeight(),
-			FMT::RGBA8UN,
-			1,
-			msaaSampleLevel,
-			false,
-			FMT::RGBA8UN,
-			msaaSampleQuality,
-			DirectX::Colors::Black);
+		accumulationTexture = ResourceManager::createMultisampledRenderTextureView(Graphics::getWidth(),
+		                                                                           Graphics::getHeight(),
+		                                                                           FMT::RGBA8UN,
+		                                                                           1,
+		                                                                           msaaSampleLevel,
+		                                                                           false,
+		                                                                           FMT::RGBA8UN,
+		                                                                           msaaSampleQuality,
+		                                                                           DirectX::Colors::Black);
 
 		resolveTexture = ResourceManager::createGraphicsTexture(
-			Graphics::getWidth(),
-			Graphics::getHeight(),
-			FMT::RGBA8UN,
-			1,
-			1,
-			false,
-			DirectX::Colors::Black);
+			Graphics::getWidth(), Graphics::getHeight(), FMT::RGBA8UN, 1, 1, false, DirectX::Colors::Black);
 
 		accumulationTexture->getTexture()->setName(L"TimeTableCardioid MSAA Render Texture");
 
@@ -93,7 +86,7 @@ protected:
 
 		batch->drawCircle(cardioid.center.x,
 		                  cardioid.center.y,
-		                  cardioid.radius,
+		                  cardioid.radius + circleWidth / 2.f,
 		                  circleWidth,
 		                  color.r / 2.f,
 		                  color.g / 2.f,

@@ -6,6 +6,15 @@
 
 namespace Gear::Utils::Logger
 {
+	namespace
+	{
+		const LogColor warningTagColor = { "\033[30;103m" };
+
+		const LogColor errorTagColor = { "\033[97;41m" };
+
+		constexpr const char* resetBackgroundColor = "\033[49m";
+	}
+
 	LogContext::LogContext() :
 		textColor{ "" }, displayColor{ "" }, writeIndex(0), readIndex(0), messageStr(nullptr)
 	{
@@ -276,6 +285,32 @@ namespace Gear::Utils::Logger
 		packFloatPoint(arg);
 	}
 
+	void LogContext::packArgument(const std::nullptr_t)
+	{
+		setDisplayColor(LogColor::numericColor);
+
+		*messageStr += "nullptr";
+
+		*messageStr += " ";
+	}
+
+	void LogContext::packPointer(const uintptr_t address)
+	{
+		setDisplayColor(LogColor::numericColor);
+
+		_ui64toa_s(address, convertBuffer + 2, convertBufferLength - 2ull, 16);
+
+		_strupr_s(convertBuffer + 2, convertBufferLength - 2ull);
+
+		convertBuffer[0] = '0';
+
+		convertBuffer[1] = 'x';
+
+		*messageStr += convertBuffer;
+
+		*messageStr += " ";
+	}
+
 	void LogContext::packArgument(const File::Path& arg)
 	{
 		setDisplayColor(LogColor::brightBlue);
@@ -371,9 +406,22 @@ namespace Gear::Utils::Logger
 
 		const time_t currentTime = time(nullptr);
 
-		tm localTime = {};
+		if (currentTime != cachedTime)
+		{
+			tm localTime = {};
 
-		localtime_s(&localTime, &currentTime);
+			localtime_s(&localTime, &currentTime);
+
+			sprintf_s(timeStampBuffer,
+			          sizeof(timeStampBuffer),
+			          "%s[%d:%d:%d] ",
+			          LogColor::timeStampColor.code,
+			          localTime.tm_hour,
+			          localTime.tm_min,
+			          localTime.tm_sec);
+
+			cachedTime = currentTime;
+		}
 
 		const std::thread::id id = std::this_thread::get_id();
 
@@ -383,11 +431,8 @@ namespace Gear::Utils::Logger
 		//			   = 44+length(functionName)
 		sprintf_s(convertBuffer,
 		          convertBufferLength,
-		          "%s[%d:%d:%d] %s{T%u} %s(%s) ",
-		          LogColor::timeStampColor.code,
-		          localTime.tm_hour,
-		          localTime.tm_min,
-		          localTime.tm_sec,
+		          "%s%s{T%u} %s(%s) ",
+		          timeStampBuffer,
 		          LogColor::threadIdColor.code,
 		          threadId,
 		          LogColor::functionNameColor.code,
@@ -406,16 +451,24 @@ namespace Gear::Utils::Logger
 			break;
 		case LogType::LOG_WARNING:
 
-			packArgument(LogColor::warningColor);
+			setDisplayColor(warningTagColor);
 
-			packArgument("<WARNING>");
+			*messageStr += " WARNING ";
+
+			*messageStr += resetBackgroundColor;
+
+			*messageStr += " ";
 
 			break;
 		case LogType::LOG_ERROR:
 
-			packArgument(LogColor::errorColor);
+			setDisplayColor(errorTagColor);
 
-			packArgument("<ERROR>");
+			*messageStr += " ERROR ";
+
+			*messageStr += resetBackgroundColor;
+
+			*messageStr += " ";
 
 			break;
 		case LogType::LOG_ENGINE:

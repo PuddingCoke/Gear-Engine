@@ -798,7 +798,7 @@ namespace Gear::Core::RenderEngine
 
 				LOGENGINE() << "适配器生产商" << COLORIZE(vendorName, LogColor::brightMagenta);
 
-				LOGENGINE() << "适配器专有视频内存"
+				LOGENGINE() << "适配器专用视频内存"
 							<< static_cast<float>(desc.DedicatedVideoMemory) / 1024.f / 1024.f / 1024.f
 							<< "GB";
 

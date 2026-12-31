@@ -44,6 +44,40 @@ public:
 		LOGUSER() << "64位浮点测试" << LogFloatPrecision(6) << 200.123 << DBL_MAX << LogFloatPrecision(5)
 				  << 200.123 << DBL_MAX;
 
+		int32_t pointerTestValue = 123;
+
+		int32_t* intPtr = &pointerTestValue;
+
+		void* voidPtr = &pointerTestValue;
+
+		const wchar_t* wideConstStr = L"const wchar_t*测试";
+
+		wchar_t wideArray[] = L"wchar_t数组测试";
+
+		wchar_t* wideMutablePtr = wideArray;
+
+		std::wstring wideStdStr = L"wstring.data()测试";
+
+		char narrowArray[] = "char数组测试";
+
+		char* narrowMutablePtr = narrowArray;
+
+		std::string narrowStdStr = "string.data()测试";
+
+		char8_t utf8Array[] = u8"char8_t*测试";
+
+		char8_t* utf8Ptr = utf8Array;
+
+		LOGUSER() << "指针打印测试" << "this" << this << "int*" << intPtr << "void*" << voidPtr << "nullptr" << nullptr;
+
+		LOGUSER() << "宽字符串指针测试" << "const wchar_t*" << wideConstStr << "wchar_t*" << wideMutablePtr
+				  << "wstring.data()" << wideStdStr.data();
+
+		LOGUSER() << "窄字符串指针测试" << "const char*" << "const char*测试" << "char*" << narrowMutablePtr
+				  << "string.data()" << narrowStdStr.data();
+
+		LOGUSER() << "UTF8字符串指针测试" << "char8_t*" << utf8Ptr;
+
 		LOGUSER() << "多线程测试";
 
 		const size_t threadCount = 16;

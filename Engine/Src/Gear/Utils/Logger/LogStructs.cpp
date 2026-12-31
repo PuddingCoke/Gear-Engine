@@ -57,9 +57,9 @@ namespace Gear::Utils::Logger
 
 	const LogColor LogColor::errorColor = LogColor::brightRed;
 
-	const LogColor LogColor::engineColor = LogColor::brightCyan;
+	const LogColor LogColor::engineColor = LogColor::brightMagenta;
 
-	const LogColor LogColor::userColor = LogColor::brightWhite;
+	const LogColor LogColor::userColor = LogColor::brightBlue;
 
 	LogFloatPrecision::LogFloatPrecision(const int32_t precision) : precision(Math::clamp(precision, 0, 16))
 	{

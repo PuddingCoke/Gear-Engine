@@ -72,13 +72,20 @@ namespace Gear::Utils::Logger
 
 		void submitLogMessage(const LogMessage& msg)
 		{
+			bool wasEmpty = false;
+
 			{
 				std::lock_guard<std::mutex> lockGuard(queueLock);
+
+				wasEmpty = messages.empty();
 
 				messages.push(msg);
 			}
 
-			cv.notify_one();
+			if (wasEmpty)
+			{
+				cv.notify_one();
+			}
 		}
 
 	private:
@@ -92,6 +99,8 @@ namespace Gear::Utils::Logger
 		std::condition_variable cv;
 
 		std::string temp;
+
+		std::string consoleTemp;
 
 		std::thread worker;
 
@@ -151,38 +160,47 @@ namespace Gear::Utils::Logger
 					break;
 				}
 
+				temp.clear();
+
+				consoleTemp.clear();
+
 				while (!messages.empty())
 				{
 					LogMessage message = std::move(messages.front());
 
 					messages.pop();
 
-					lock.unlock();
-
-					temp = message.str;
-
-					message.context->readIndexIncrement();
+					temp += message.str;
 
 					//ERROR类型在Gear::failureExit处被统一处理
-					if (consoleHandle && message.type != LogType::LOG_ERROR)
+					if (message.type != LogType::LOG_ERROR)
 					{
-						WriteConsoleA(
-							consoleHandle, temp.c_str(), static_cast<DWORD>(temp.size()), nullptr, nullptr);
+						consoleTemp += message.str;
 					}
 
-					if (fileHandle)
-					{
-						DWORD bytesWritten = 0;
-
-						WriteFile(fileHandle,
-						          temp.c_str(),
-						          static_cast<DWORD>(temp.size()),
-						          &bytesWritten,
-						          nullptr);
-					}
-
-					lock.lock();
+					message.context->readIndexIncrement();
 				}
+
+				lock.unlock();
+
+				if (consoleHandle && !consoleTemp.empty())
+				{
+					WriteConsoleA(
+						consoleHandle, consoleTemp.c_str(), static_cast<DWORD>(consoleTemp.size()), nullptr, nullptr);
+				}
+
+				if (fileHandle && !temp.empty())
+				{
+					DWORD bytesWritten = 0;
+
+					WriteFile(fileHandle,
+					          temp.c_str(),
+					          static_cast<DWORD>(temp.size()),
+					          &bytesWritten,
+					          nullptr);
+				}
+
+				lock.lock();
 			}
 		}
 	};

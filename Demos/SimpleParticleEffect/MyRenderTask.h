@@ -31,13 +31,31 @@ public:
 
 		bloomEffect = BloomEffect::create(*resManager, Graphics::getWidth(), Graphics::getHeight());
 
-		fxaaEffect = FXAAEffect::create(*resManager, Graphics::getWidth(), Graphics::getHeight());
+		msaaSampleLevel = D3D12Core::SAMPLE::getMaxSampleLevel();
 
-		originTexture = ResourceManager::createGraphicsTexture(
+		const uint32_t msaaSampleQuality = D3D12Core::SAMPLE::getMaxSampleQuality();
+
+		originTexture = ResourceManager::createMultisampledRenderTextureView(Graphics::getWidth(),
+		                                                                      Graphics::getHeight(),
+		                                                                      FMT::RGBA16F,
+		                                                                      1,
+		                                                                      msaaSampleLevel,
+		                                                                      false,
+		                                                                      FMT::RGBA16F,
+		                                                                      msaaSampleQuality,
+		                                                                      DirectX::Colors::Black);
+
+		resolveTexture = ResourceManager::createGraphicsTexture(
 			Graphics::getWidth(), Graphics::getHeight(), FMT::RGBA16F, 1, 1, false, DirectX::Colors::Black);
 
-		depthTexture = ResourceManager::createDepthTextureView(
-			Graphics::getWidth(), Graphics::getHeight(), FMT::D32F, 1, 1, false);
+		depthTexture = ResourceManager::createMultisampledDepthTextureView(
+			Graphics::getWidth(), Graphics::getHeight(), FMT::D32F, 1, msaaSampleLevel, false, msaaSampleQuality);
+
+		originTexture->getTexture()->setName(L"SimpleParticleEffect MSAA Render Texture");
+
+		resolveTexture->getTexture()->setName(L"SimpleParticleEffect Resolved Texture");
+
+		depthTexture->getTexture()->setName(L"SimpleParticleEffect MSAA Depth Texture");
 
 		{
 			UniquePtr<DirectX::XMFLOAT4[]> positions = makeUnique<DirectX::XMFLOAT4[]>(numParticles);
@@ -107,11 +125,11 @@ public:
 
 		ImGui::SliderInt("Simulation Steps", &simulationParam.simulationSteps, 1, 8);
 
+		ImGui::Text("MSAA: %ux", static_cast<unsigned>(1u << msaaSampleLevel));
+
 		ImGui::End();
 
 		bloomEffect->imGuiCall();
-
-		fxaaEffect->imGuiCall();
 	}
 
 protected:
@@ -146,7 +164,9 @@ protected:
 
 		context->draw(numParticles, 1, 0, 0);
 
-		auto bloomTexture = bloomEffect->process(*originTexture);
+		context->resolveSubresource(resolveTexture->getResolveDesc(0u), originTexture->getResolveDesc(0u));
+
+		auto bloomTexture = bloomEffect->process(*resolveTexture);
 
 		auto toneMappedTexture = ToneMapEffect::process(*context, *bloomTexture);
 
@@ -167,8 +187,6 @@ private:
 
 	BloomEffectPtr bloomEffect;
 
-	FXAAEffectPtr fxaaEffect;
-
 	ComputeStatePtr particleComputeState;
 
 	GraphicsStatePtr particleRenderState;
@@ -181,9 +199,13 @@ private:
 
 	RenderTextureViewPtr originTexture;
 
+	RenderTextureViewPtr resolveTexture;
+
 	DepthTextureViewPtr depthTexture;
 
 	BufferViewPtr positionBuffer;
 
 	BufferViewPtr colorBuffer;
+
+	uint32_t msaaSampleLevel = 0u;
 };
