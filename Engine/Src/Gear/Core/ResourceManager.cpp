@@ -770,6 +770,13 @@ namespace Gear::Core
 		clearValue.DepthStencil.Depth = 1.f;
 		clearValue.DepthStencil.Stencil = 0;
 
+		D3D12_RESOURCE_FLAGS resFlags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+
+		if (!FMT::isTypeLessFormat(resFormat))
+		{
+			resFlags |= D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
+		}
+
 		D3D12Resource::TexturePtr texture =
 			makeUnique<D3D12Resource::Texture>(width,
 		                                       height,
@@ -777,50 +784,22 @@ namespace Gear::Core
 		                                       arraySize,
 		                                       mipLevels,
 		                                       true,
-		                                       D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
+		                                       resFlags,
 		                                       &clearValue);
 
 		return makeUnique<Resource::DepthTextureView>(std::move(texture), isTextureCube);
 	}
 
-	Resource::DepthTextureViewPtr ResourceManager::createMultisampledDepthTextureView(
+	Resource::DepthTextureViewPtr ResourceManager::createDepthTextureView(
 		const uint32_t width,
 		const uint32_t height,
 		const DXGI_FORMAT resFormat,
 		const uint32_t arraySize,
 		const uint32_t sampleLevel,
-		const bool isTextureCube,
-		const uint32_t sampleQuality)
+		const uint32_t sampleQuality,
+		const bool isTextureCube)
 	{
 		const uint32_t sampleCount = sampleLevelToSampleCount(sampleLevel);
-
-		if (!D3D12Core::SAMPLE::isValidSampleQuality(sampleQuality))
-		{
-			THROWLOG(LOGERROR() << "非法的采样质量" << sampleQuality);
-		}
-
-		if (resFormat != FMT::D16UN && resFormat != FMT::D24UNS8UI && resFormat != FMT::D32F &&
-		    resFormat != FMT::D32FS8X24UI)
-		{
-			THROWLOG(LOGERROR() << "多重采样深度模板纹理只支持 D16_UNORM、D24_UNORM_S8_UINT、"
-			                       "D32_FLOAT、D32_FLOAT_S8X24_UINT 格式！");
-		}
-
-		{
-			D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS levels = {};
-			levels.Format = resFormat;
-			levels.SampleCount = sampleCount;
-			levels.Flags = D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE;
-
-			CHECKERROR(GraphicsDevice::get()->CheckFeatureSupport(
-				D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &levels, sizeof(levels)));
-
-			if (levels.NumQualityLevels == 0u || sampleQuality >= levels.NumQualityLevels)
-			{
-				THROWLOG(LOGERROR() << "设备不支持该深度格式的" << sampleCount << "倍多重采样质量"
-				                    << sampleQuality);
-			}
-		}
 
 		D3D12_CLEAR_VALUE clearValue = {};
 		clearValue.Format = resFormat;
@@ -1037,44 +1016,17 @@ namespace Gear::Core
 			std::move(texture), isTextureCube, srvFormat, uavFormat, rtvFormat);
 	}
 
-	Resource::RenderTextureViewPtr ResourceManager::createMultisampledRenderTextureView(
+	Resource::RenderTextureViewPtr ResourceManager::createGraphicsTexture(
 		const uint32_t width,
 		const uint32_t height,
 		const DXGI_FORMAT resFormat,
 		const uint32_t arraySize,
 		const uint32_t sampleLevel,
-		const bool isTextureCube,
-		const DXGI_FORMAT rtvFormat,
 		const uint32_t sampleQuality,
+		const bool isTextureCube,
 		const float* const color)
 	{
 		const uint32_t sampleCount = sampleLevelToSampleCount(sampleLevel);
-
-		if (!D3D12Core::SAMPLE::isValidSampleQuality(sampleQuality))
-		{
-			THROWLOG(LOGERROR() << "非法的采样质量" << sampleQuality);
-		}
-
-		if (rtvFormat == FMT::UNKNOWN)
-		{
-			THROWLOG(LOGERROR() << "RTV格式不能为 UNKNOWN！");
-		}
-
-		{
-			D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS levels = {};
-			levels.Format = rtvFormat;
-			levels.SampleCount = sampleCount;
-			levels.Flags = D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE;
-
-			CHECKERROR(GraphicsDevice::get()->CheckFeatureSupport(
-				D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &levels, sizeof(levels)));
-
-			if (levels.NumQualityLevels == 0u || sampleQuality >= levels.NumQualityLevels)
-			{
-				THROWLOG(LOGERROR() << "设备不支持该颜色格式的" << sampleCount << "倍多重采样质量"
-				                    << sampleQuality);
-			}
-		}
 
 		const D3D12_RESOURCE_FLAGS resFlags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
@@ -1082,7 +1034,7 @@ namespace Gear::Core
 
 		if (color)
 		{
-			clearValue.Format = rtvFormat;
+			clearValue.Format = resFormat;
 			memcpy(clearValue.Color, color, sizeof(float) * 4);
 		}
 
@@ -1099,7 +1051,7 @@ namespace Gear::Core
 		                                                                       sampleQuality);
 
 		return makeUnique<Resource::RenderTextureView>(
-			std::move(texture), isTextureCube, FMT::UNKNOWN, FMT::UNKNOWN, rtvFormat);
+			std::move(texture), isTextureCube, FMT::UNKNOWN, FMT::UNKNOWN, resFormat);
 	}
 
 	Resource::RenderTextureViewPtr ResourceManager::createGraphicsTexture(const uint32_t width,

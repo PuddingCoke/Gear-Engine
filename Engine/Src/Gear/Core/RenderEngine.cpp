@@ -74,10 +74,12 @@ namespace Gear::Core::RenderEngine
 
 			ImGui::StyleColorsDark();
 
-			ImGui::GetStyle().ScaleAllSizes(Utils::MainMonitor::getScale());
+			const float dpiScale = ImGui_ImplWin32_GetDpiScaleForHwnd(hWnd);
+
+			ImGui::GetStyle().ScaleAllSizes(dpiScale);
 
 			//1.92起字体尺寸与DPI解耦：字体按基准尺寸加载，显示尺寸由 FontScaleMain 统一缩放
-			ImGui::GetStyle().FontScaleMain = Utils::MainMonitor::getScale();
+			ImGui::GetStyle().FontScaleMain = dpiScale;
 
 			ImGui_ImplWin32_Init(hWnd);
 
@@ -98,11 +100,9 @@ namespace Gear::Core::RenderEngine
 
 			//加载微软雅黑字体
 			//1.92起字形按需加载，ImFontConfig::GlyphRanges 仅对 legacy 后端有效，无需预声明字表
-			*mediumFont =
-				io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/msyh.ttc", 18.f);
+			*mediumFont = io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/msyh.ttc", 18.f);
 
-			*largeFont =
-				io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/msyh.ttc", 22.f);
+			*largeFont = io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/msyh.ttc", 22.f);
 
 			io.FontDefault = *mediumFont;
 		}

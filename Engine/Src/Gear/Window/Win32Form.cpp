@@ -97,10 +97,6 @@ namespace Gear::Window::Win32Form
 		rawInputMouse{},
 		rawInputKeyboard{}
 	{
-		//传入的width、height是像素尺度
-		//因此不能让窗口被自动缩放
-		SetProcessDPIAware();
-
 		const HINSTANCE hInstance = GetModuleHandle(0);
 
 		{
@@ -136,6 +132,24 @@ namespace Gear::Window::Win32Form
 		if (!windowHandle)
 		{
 			THROWLOG(LOGERROR() << "主窗口创建失败");
+		}
+
+		//AdjustWindowRect按系统DPI计算非客户区，可能与窗口实际所在显示器的DPI不一致，
+		//因此根据窗口实际DPI重新调整外框尺寸，确保客户区尺寸严格等于请求的像素尺寸
+		{
+			const UINT dpi = GetDpiForWindow(windowHandle);
+
+			RECT clientRect = { 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
+
+			AdjustWindowRectExForDpi(&clientRect, windowStyle, false, 0, dpi);
+
+			SetWindowPos(windowHandle,
+			             nullptr,
+			             0,
+			             0,
+			             clientRect.right - clientRect.left,
+			             clientRect.bottom - clientRect.top,
+			             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 		}
 
 		ShowWindow(windowHandle, SW_SHOW);

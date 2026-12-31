@@ -14,6 +14,13 @@ namespace Gear::Core::D3D12Core::SAMPLE
 {
 	namespace
 	{
+		constexpr uint32_t sampleLevelCount = 6u;
+
+		static_assert((1u << (sampleLevelCount - 1u)) == D3D12_MAX_MULTISAMPLE_SAMPLE_COUNT,
+		              "sampleLevelCount与D3D12_MAX_MULTISAMPLE_SAMPLE_COUNT不匹配");
+
+		uint32_t sampleQualityLevelCountTable[FMT::formatTableLength][sampleLevelCount] = {};
+
 		uint32_t maxSampleCount = 1u;
 
 		uint32_t maxQuality = 0u;
@@ -21,6 +28,18 @@ namespace Gear::Core::D3D12Core::SAMPLE
 		uint32_t sampleCountBits = 0u;
 
 		uint32_t sampleQualityBits = 0u;
+
+		uint32_t getSampleQualityLevelCount(const DXGI_FORMAT format, const uint32_t sampleLevel)
+		{
+			const uint32_t index = static_cast<uint32_t>(format);
+
+			if (index >= FMT::formatTableLength || sampleLevel >= sampleLevelCount)
+			{
+				return 0u;
+			}
+
+			return sampleQualityLevelCountTable[index][sampleLevel];
+		}
 
 		uint32_t getBits(const uint32_t maxValue)
 		{
@@ -48,10 +67,6 @@ namespace Gear::Core::D3D12Core::SAMPLE
 
 			featureSupport.Init(GraphicsDevice::get());
 
-			maxSampleCount = 1u;
-
-			maxQuality = 0u;
-
 			for (uint32_t formatIndex = 0u; formatIndex < FMT::formatTableLength; formatIndex++)
 			{
 				const DXGI_FORMAT format = static_cast<DXGI_FORMAT>(formatIndex);
@@ -71,31 +86,49 @@ namespace Gear::Core::D3D12Core::SAMPLE
 					continue;
 				}
 
-				for (uint32_t sampleCount = 1u; sampleCount <= D3D12_MAX_MULTISAMPLE_SAMPLE_COUNT;
-				     sampleCount <<= 1u)
+				//单采样总是有效
+				sampleQualityLevelCountTable[formatIndex][0] = 1u;
+
+				for (uint32_t sampleLevel = 1u; sampleLevel < sampleLevelCount; sampleLevel++)
 				{
+					const uint32_t sampleCount = 1u << sampleLevel;
+
 					UINT numQualityLevels = 0u;
 
-					if (FAILED(featureSupport.MultisampleQualityLevels(
+					if (SUCCEEDED(featureSupport.MultisampleQualityLevels(
 							format,
 							sampleCount,
 							D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE,
 							numQualityLevels)))
 					{
-						continue;
+						sampleQualityLevelCountTable[formatIndex][sampleLevel] = numQualityLevels;
 					}
+				}
+			}
 
-					if (numQualityLevels == 0u)
+			maxSampleCount = 1u;
+
+			maxQuality = 0u;
+
+			for (uint32_t formatIndex = 0u; formatIndex < FMT::formatTableLength; formatIndex++)
+			{
+				for (uint32_t sampleLevel = 0u; sampleLevel < sampleLevelCount; sampleLevel++)
+				{
+					const uint32_t qualityLevelCount = sampleQualityLevelCountTable[formatIndex][sampleLevel];
+
+					if (qualityLevelCount == 0u)
 					{
 						continue;
 					}
+
+					const uint32_t sampleCount = 1u << sampleLevel;
 
 					if (sampleCount > maxSampleCount)
 					{
 						maxSampleCount = sampleCount;
 					}
 
-					const uint32_t quality = numQualityLevels - 1u;
+					const uint32_t quality = qualityLevelCount - 1u;
 
 					if (quality > maxQuality)
 					{
@@ -133,6 +166,44 @@ namespace Gear::Core::D3D12Core::SAMPLE
 	bool isValidSampleQuality(const uint32_t sampleQuality)
 	{
 		return sampleQuality <= maxQuality;
+	}
+
+	bool isValidSampleCount(const DXGI_FORMAT format, const uint32_t sampleCount)
+	{
+		if (sampleCount == 0u || (sampleCount & (sampleCount - 1u)) != 0u)
+		{
+			return false;
+		}
+
+		const uint32_t sampleLevel = Utils::Math::bitScanForward(sampleCount);
+
+		if (sampleLevel == UINT32_MAX || sampleLevel >= sampleLevelCount)
+		{
+			return false;
+		}
+
+		return getSampleQualityLevelCount(format, sampleLevel) != 0u;
+	}
+
+	bool isValidSampleQuality(const DXGI_FORMAT format,
+	                          const uint32_t sampleCount,
+	                          const uint32_t sampleQuality)
+	{
+		if (sampleCount == 0u || (sampleCount & (sampleCount - 1u)) != 0u)
+		{
+			return false;
+		}
+
+		const uint32_t sampleLevel = Utils::Math::bitScanForward(sampleCount);
+
+		if (sampleLevel == UINT32_MAX || sampleLevel >= sampleLevelCount)
+		{
+			return false;
+		}
+
+		const uint32_t qualityLevelCount = getSampleQualityLevelCount(format, sampleLevel);
+
+		return qualityLevelCount != 0u && sampleQuality < qualityLevelCount;
 	}
 
 	uint32_t getSampleCount(const uint32_t sampleLevel)
@@ -174,5 +245,37 @@ namespace Gear::Core::D3D12Core::SAMPLE
 	uint32_t getMaxSampleQuality()
 	{
 		return maxQuality;
+	}
+
+	uint32_t getMaxSampleLevel(const DXGI_FORMAT format)
+	{
+		for (uint32_t sampleLevel = sampleLevelCount; sampleLevel > 0u; sampleLevel--)
+		{
+			if (getSampleQualityLevelCount(format, sampleLevel - 1u) != 0u)
+			{
+				return sampleLevel - 1u;
+			}
+		}
+
+		return 0u;
+	}
+
+	uint32_t getMaxSampleQuality(const DXGI_FORMAT format, const uint32_t sampleCount)
+	{
+		if (sampleCount == 0u || (sampleCount & (sampleCount - 1u)) != 0u)
+		{
+			return 0u;
+		}
+
+		const uint32_t sampleLevel = Utils::Math::bitScanForward(sampleCount);
+
+		if (sampleLevel == UINT32_MAX || sampleLevel >= sampleLevelCount)
+		{
+			return 0u;
+		}
+
+		const uint32_t qualityLevelCount = getSampleQualityLevelCount(format, sampleLevel);
+
+		return qualityLevelCount == 0u ? 0u : qualityLevelCount - 1u;
 	}
 }

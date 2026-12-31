@@ -61,7 +61,30 @@ namespace Gear::Utils::MainMonitor
 				impl.refreshRate = devMode.dmDisplayFrequency;
 			}
 
-			impl.scale = static_cast<float>(devMode.dmLogPixels) / 96.f;
+			UINT dpiX = 96u;
+
+			UINT dpiY = 96u;
+
+			if (HMODULE shcore = LoadLibraryW(L"shcore.dll"))
+			{
+				using GetDpiForMonitorFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+
+				const auto getDpiForMonitor = reinterpret_cast<GetDpiForMonitorFn>(
+					GetProcAddress(shcore, "GetDpiForMonitor"));
+
+				if (getDpiForMonitor)
+				{
+					getDpiForMonitor(monitor, 0, &dpiX, &dpiY);
+				}
+
+				FreeLibrary(shcore);
+			}
+			else
+			{
+				dpiX = static_cast<UINT>(devMode.dmLogPixels);
+			}
+
+			impl.scale = static_cast<float>(dpiX) / 96.f;
 
 			LOGENGINE() << "以下是主监视器信息";
 

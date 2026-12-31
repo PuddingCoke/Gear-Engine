@@ -4,6 +4,8 @@
 
 #include <Gear/Core/FMT.h>
 
+#include <Gear/Core/D3D12Core/Sample.h>
+
 namespace Gear::Core::D3D12Resource
 {
 	namespace
@@ -17,6 +19,11 @@ namespace Gear::Core::D3D12Resource
 		                                      const uint32_t sampleQuality,
 		                                      const D3D12_RESOURCE_FLAGS resFlags)
 		{
+			if (format == FMT::UNKNOWN)
+			{
+				THROWLOG(LOGERROR() << "纹理格式不能为 UNKNOWN！");
+			}
+
 			if (sampleCount == 0u || sampleCount > D3D12_MAX_MULTISAMPLE_SAMPLE_COUNT)
 			{
 				THROWLOG(LOGERROR() << "非法的多重采样数" << sampleCount);
@@ -40,10 +47,22 @@ namespace Gear::Core::D3D12Resource
 					THROWLOG(LOGERROR() << "多重采样纹理的格式不能为 Typeless！");
 				}
 
+				if (!D3D12Core::SAMPLE::isValidSampleCount(format, sampleCount))
+				{
+					THROWLOG(LOGERROR() << "设备不支持" << FMT::getFormatName(format) << "格式的" << sampleCount
+					                    << "倍多重采样");
+				}
+
+				if (!D3D12Core::SAMPLE::isValidSampleQuality(format, sampleCount, sampleQuality))
+				{
+					THROWLOG(LOGERROR() << "设备不支持" << FMT::getFormatName(format) << "格式的" << sampleCount
+					                    << "倍多重采样的质量等级" << sampleQuality);
+				}
+
 				if (mipLevels != 1u)
 				{
-					THROWLOG(LOGERROR() << "D3D12 的多重采样纹理不支持多 mip，mipLevels 必须为 1，当前为"
-					                    << mipLevels);
+					THROWLOG(LOGERROR()
+					         << "D3D12 的多重采样纹理不支持多 mip，mipLevels 必须为 1，当前为" << mipLevels);
 				}
 
 				if ((resFlags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |

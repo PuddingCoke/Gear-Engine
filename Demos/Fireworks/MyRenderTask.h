@@ -45,15 +45,14 @@ public:
 
 		const uint32_t msaaSampleQuality = D3D12Core::SAMPLE::getMaxSampleQuality();
 
-		accumulationTexture = ResourceManager::createMultisampledRenderTextureView(
+		accumulationTexture = ResourceManager::createGraphicsTexture(
 			Graphics::getWidth(),
 			Graphics::getHeight(),
 			FMT::RGBA16F,
 			1,
 			msaaSampleLevel,
-			false,
-			FMT::RGBA16F,
 			msaaSampleQuality,
+			false,
 			DirectX::Colors::Black);
 
 		resolveTexture = ResourceManager::createGraphicsTexture(

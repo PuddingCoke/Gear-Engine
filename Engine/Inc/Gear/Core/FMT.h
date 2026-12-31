@@ -348,6 +348,9 @@ namespace Gear::Core::FMT
 
 	PlaneCountType getPlaneCount(const DXGI_FORMAT format);
 
+	//获取格式名称（不带DXGI_FORMAT_前缀），越界返回INVALID_FORMAT
+	const char* getFormatName(const DXGI_FORMAT format);
+
 	bool isTypeLessFormat(const DXGI_FORMAT format);
 
 	bool isValidResolveFormat(const DXGI_FORMAT format);

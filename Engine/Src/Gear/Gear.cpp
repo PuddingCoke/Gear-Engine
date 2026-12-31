@@ -93,6 +93,9 @@ namespace Gear
 	GearImpl::GearImpl(const InitializationParam& param, const int32_t argc, const wchar_t* argv[]) :
 		backBufferFootprint{}, initParam(param)
 	{
+		//先设置 DPI 感知
+		SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
 		//设置locale为.UTF-8用于多语言支持
 		std::locale::global(std::locale(".UTF-8"));
 
