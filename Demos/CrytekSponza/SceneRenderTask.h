@@ -73,15 +73,15 @@ public:
 	                                                      1,
 	                                                      true)),
 		irradianceVolumeBuffer(ResourceManager::createDefaultCBuffer(sizeof(IrradianceVolume))),
-		shadowVS(Shader::create(L"ShadowVS.cso")),
-		deferredVShader(Shader::create(L"DeferredVShader.cso")),
-		deferredPShader(Shader::create(L"DeferredPShader.cso")),
-		deferredFinal(Shader::create(L"DeferredFinal.cso")),
-		cubeRenderVS(Shader::create(L"CubeRenderVS.cso")),
-		cubeRenderPS(Shader::create(L"CubeRenderPS.cso")),
-		cubeRenderBouncePS(Shader::create(L"CubeRenderBouncePS.cso")),
-		skyboxPShader(Shader::create(L"SkybosPShader.cso")),
-		ssrCombinePS(Shader::create(L"SSRCombinePS.cso")),
+		shadowVS(Shader::create(L"Shadow.vs.cso")),
+		deferredVShader(Shader::create(L"DeferredVShader.vs.cso")),
+		deferredPShader(Shader::create(L"DeferredPShader.ps.cso")),
+		deferredFinal(Shader::create(L"DeferredFinal.ps.cso")),
+		cubeRenderVS(Shader::create(L"CubeRender.vs.cso")),
+		cubeRenderPS(Shader::create(L"CubeRender.ps.cso")),
+		cubeRenderBouncePS(Shader::create(L"CubeRenderBounce.ps.cso")),
+		skyboxPShader(Shader::create(L"SkybosPShader.ps.cso")),
+		ssrCombinePS(Shader::create(L"SSRCombine.ps.cso")),
 		sunAngle(Math::halfPi - 0.01f)
 	{
 		shadowTexture->getTexture()->setName(L"Shadow Texture");
@@ -143,10 +143,10 @@ public:
 		                      .build();
 
 		irradianceOctahedralEncodeState =
-			PipelineStateBuilder::build(Shader::create(L"IrradianceOctahedralEncode.cso"));
+			PipelineStateBuilder::build(Shader::create(L"IrradianceOctahedralEncode.cs.cso"));
 
 		depthOctahedralEncodeState =
-			PipelineStateBuilder::build(Shader::create(L"DepthOctahedralEncode.cso"));
+			PipelineStateBuilder::build(Shader::create(L"DepthOctahedralEncode.cs.cso"));
 
 		skybox = resManager->createTextureCube(L"E:/Assets/Sponza/sky/kloppenheim_05_4k.hdr", 1024);
 

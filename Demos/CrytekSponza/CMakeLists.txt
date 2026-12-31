@@ -5,15 +5,15 @@
 # =============================================================================
 gear_add_demo(CrytekSponza
     SHADERS
-        "CubeRenderVS.hlsl|Vertex"
-        "CubeRenderPS.hlsl|Pixel"
-        "CubeRenderBouncePS.hlsl|Pixel"
-        "DeferredVShader.hlsl|Vertex"
-        "DeferredPShader.hlsl|Pixel"
-        "DeferredFinal.hlsl|Pixel"
-        "IrradianceOctahedralEncode.hlsl|Compute"
-        "DepthOctahedralEncode.hlsl|Compute"
-        "ShadowVS.hlsl|Vertex"
-        "SkybosPShader.hlsl|Pixel"
-        "SSRCombinePS.hlsl|Pixel"
+        "CubeRender.vs.hlsl"
+        "CubeRender.ps.hlsl"
+        "CubeRenderBounce.ps.hlsl"
+        "DeferredVShader.vs.hlsl"
+        "DeferredPShader.ps.hlsl"
+        "DeferredFinal.ps.hlsl"
+        "IrradianceOctahedralEncode.cs.hlsl"
+        "DepthOctahedralEncode.cs.hlsl"
+        "Shadow.vs.hlsl"
+        "SkybosPShader.ps.hlsl"
+        "SSRCombine.ps.hlsl"
 )

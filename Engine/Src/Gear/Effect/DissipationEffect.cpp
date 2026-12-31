@@ -1,8 +1,8 @@
 #include <Gear/Effect/DissipationEffect.h>
 
-#include <CompiledShaders/Dissipation/DissipationCS.h>
+#include <CompiledShaders/Dissipation/Dissipation.cs.h>
 
-#include <CompiledShaders/Dissipation/DissipationPS.h>
+#include <CompiledShaders/Dissipation/Dissipation.ps.h>
 
 namespace Gear::Effect
 {

@@ -1,8 +1,8 @@
 #include <Gear/Effect/FXAAEffect.h>
 
-#include <CompiledShaders/FXAA/ColorToColorLuma.h>
+#include <CompiledShaders/FXAA/ColorToColorLuma.ps.h>
 
-#include <CompiledShaders/FXAA/FXAA.h>
+#include <CompiledShaders/FXAA/FXAA.ps.h>
 
 namespace Gear::Effect
 {
@@ -20,9 +20,9 @@ namespace Gear::Effect
 			ResourceManager::createGraphicsTexture(width, height, FMT::RGBA16UN, 1, 1, false)),
 		fxaaParam{ 1.0f, 0.75f, 0.166f, 0.0633f }
 	{
-		colorToColorLumaPS = Shader::create(g_ColorToColorLumaBytes, sizeof(g_ColorToColorLumaBytes));
+		colorToColorLumaPS = Shader::create(g_ColorToColorLumaPSBytes, sizeof(g_ColorToColorLumaPSBytes));
 
-		fxaaPS = Shader::create(g_FXAABytes, sizeof(g_FXAABytes));
+		fxaaPS = Shader::create(g_FXAAPSBytes, sizeof(g_FXAAPSBytes));
 
 		colorToColorLumaState =
 			PipelineStateBuilder().setDefaultFullScreenState().setPS(*colorToColorLumaPS).build();

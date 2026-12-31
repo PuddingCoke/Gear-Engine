@@ -12,6 +12,15 @@
 #   产物统一放在 <OUTPUT_DIR>/CompiledShaders/ 下，并镜像源文件的相对路径，
 #   因此不同子目录可以安全地出现同名着色器。
 #
+# 源文件命名：
+#   着色器文件名只能为 <name>.<type>.hlsl，例如 fade.ps.hlsl / fade.cs.hlsl。
+#   type 取 vs/hs/ds/gs/ps/cs/as/ms/lib；type 与 hlsl 建议全小写，
+#   非全小写仍可通过，但会输出 WARNING 提醒。
+#   HEADER 模式：头文件名保留源文件主干 <name>.<type>.h，
+#     字节数组名为 g_<name><TYPE>Bytes（type 转大写），
+#     例如 fade.ps.hlsl -> fade.ps.h / g_fadePSBytes。
+#   CSO 模式：输出 <name>.<type>.cso，例如 fade.ps.hlsl -> fade.ps.cso。
+#
 # 与原 MSBuild FxCompile 的对应关系：
 #   AdditionalIncludeDirectories -> -I
 #   ShaderType                   -> -T <profile>_<model>
@@ -65,6 +74,17 @@ set(_GEAR_SHADER_PROFILE_Compute       cs)
 set(_GEAR_SHADER_PROFILE_Amplification as)
 set(_GEAR_SHADER_PROFILE_Mesh          ms)
 set(_GEAR_SHADER_PROFILE_Lib           lib)
+
+# 文件名后缀 -> 规范类型名（大小写不敏感匹配，用于 name.type.hlsl）
+set(_GEAR_SHADER_SUFFIX_vs  Vertex)
+set(_GEAR_SHADER_SUFFIX_hs  Hull)
+set(_GEAR_SHADER_SUFFIX_ds  Domain)
+set(_GEAR_SHADER_SUFFIX_gs  Geometry)
+set(_GEAR_SHADER_SUFFIX_ps  Pixel)
+set(_GEAR_SHADER_SUFFIX_cs  Compute)
+set(_GEAR_SHADER_SUFFIX_as  Amplification)
+set(_GEAR_SHADER_SUFFIX_ms  Mesh)
+set(_GEAR_SHADER_SUFFIX_lib Lib)
 
 # -----------------------------------------------------------------------------
 # 内部：收集指定目录下的 *.hlsli（按目录缓存，避免每个着色器重复扫描）
@@ -140,10 +160,58 @@ function(gear_shader_defaults)
 endfunction()
 
 # -----------------------------------------------------------------------------
+# 内部：解析着色器源文件名，得到规范类型、产物主名与字节数组名
+#
+# 文件名必须为 <name>.<type>.hlsl（type/hlsl 非全小写时给 WARNING 但仍接受）：
+#   产物主名保留 <name>.<type>，字节数组名为 g_<name><TYPE>Bytes（类型大写）。
+# -----------------------------------------------------------------------------
+function(_gear_shader_parse_source SOURCE OUT_TYPE OUT_STEM OUT_ARRAY_NAME)
+    get_filename_component(_file_name "${SOURCE}" NAME)
+
+    if(NOT _file_name MATCHES "^([A-Za-z_][A-Za-z0-9_]*)\\.([A-Za-z]+)\\.([Hh][Ll][Ss][Ll])$")
+        message(FATAL_ERROR
+            "gear_add_shader: 着色器文件名只能为 name.type.hlsl（例如 fade.ps.hlsl，"
+            "type 可为 vs/hs/ds/gs/ps/cs/as/ms/lib）：${SOURCE}")
+    endif()
+
+    set(_base "${CMAKE_MATCH_1}")
+    set(_suffix "${CMAKE_MATCH_2}")
+    set(_ext "${CMAKE_MATCH_3}")
+
+    if(NOT _ext STREQUAL "hlsl")
+        message(WARNING
+            "gear_add_shader: 着色器文件 \"${SOURCE}\" 的扩展名 \"${_ext}\" 不是全小写，"
+            "建议使用 .hlsl（已接受）")
+    endif()
+
+    string(TOLOWER "${_suffix}" _suffix_lower)
+    if(NOT _suffix STREQUAL _suffix_lower)
+        message(WARNING
+            "gear_add_shader: 着色器文件 \"${SOURCE}\" 的类型后缀 \"${_suffix}\" 不是全小写，"
+            "建议改为 \"${_base}.${_suffix_lower}.hlsl\"（已接受）")
+    endif()
+
+    set(_suffix_key "_GEAR_SHADER_SUFFIX_${_suffix_lower}")
+    set(_canonical "${${_suffix_key}}")
+    if(_canonical STREQUAL "")
+        message(FATAL_ERROR
+            "gear_add_shader: 无法识别的着色器类型后缀 \"${_suffix}\"（${SOURCE}）。\n"
+            "可用后缀：vs hs ds gs ps cs as ms lib")
+    endif()
+
+    set(_profile_key "_GEAR_SHADER_PROFILE_${_canonical}")
+    set(_profile "${${_profile_key}}")
+    string(TOUPPER "${_profile}" _type_upper)
+
+    set(${OUT_TYPE} "${_canonical}" PARENT_SCOPE)
+    set(${OUT_STEM} "${_base}.${_suffix}" PARENT_SCOPE)
+    set(${OUT_ARRAY_NAME} "g_${_base}${_type_upper}Bytes" PARENT_SCOPE)
+endfunction()
+
+# -----------------------------------------------------------------------------
 # 编译单个着色器
 #
 #   gear_add_shader(<target> <源文件>
-#       TYPE        Vertex|Hull|Domain|Geometry|Pixel|Compute|Amplification|Mesh|Lib
 #       [MODE       HEADER|CSO]     # 覆盖项目默认；项目未指定时必填
 #       [SOURCE_DIR <目录>]         # 覆盖项目默认源根
 #       [OUTPUT_DIR <目录>]         # 覆盖项目默认输出根
@@ -151,28 +219,30 @@ endfunction()
 #       [DEFINITIONS  ...]          # 追加
 #   )
 #
-# <源文件> 是相对 SOURCE_DIR 的路径，例如 "Bloom/BloomFilterPS.hlsl"。
-# 产物写入各自根目录下的 CompiledShaders/，并镜像源文件的相对路径：
-#   HEADER -> <SOURCE_DIR>/CompiledShaders/<相对路径>.h（忽略 OUTPUT_DIR）
-#   CSO    -> <OUTPUT_DIR>/CompiledShaders/<相对路径>.cso（OUTPUT_DIR 默认 SOURCE_DIR）
+# <源文件> 是相对 SOURCE_DIR 的路径，文件名必须为 name.type.hlsl（如 "Bloom/BloomFilter.ps.hlsl"），
+# 类型自动从文件名推导：
+#   HEADER -> <SOURCE_DIR>/CompiledShaders/<相对路径>/<name>.<type>.h（忽略 OUTPUT_DIR），
+#             字节数组名为 g_<name><TYPE>Bytes，如 BloomFilter.ps.hlsl -> BloomFilter.ps.h / g_BloomFilterPSBytes
+#   CSO    -> <OUTPUT_DIR>/CompiledShaders/<相对路径>/<name>.<type>.cso（OUTPUT_DIR 默认 SOURCE_DIR），
+#             如 BloomFilter.ps.hlsl -> BloomFilter.ps.cso
+# 产物写入各自根目录下的 CompiledShaders/，并镜像源文件的相对路径。
 # GEAR_SHADER_OUTPUT_IN_BUILD_TREE=ON 时改为镜像到构建树。
 # OUTPUT_DIR 相对路径默认相对当前源码目录；GEAR_SHADER_OUTPUT_IN_BUILD_TREE=ON 时相对构建目录。
 # -----------------------------------------------------------------------------
 function(gear_add_shader TARGET SOURCE)
-    cmake_parse_arguments(PARSE_ARGV 2 A "" "TYPE;MODE;SOURCE_DIR;OUTPUT_DIR" "INCLUDE_DIRS;DEFINITIONS")
+    cmake_parse_arguments(PARSE_ARGV 2 A "" "MODE;SOURCE_DIR;OUTPUT_DIR" "INCLUDE_DIRS;DEFINITIONS")
 
     if(NOT TARGET ${TARGET})
         message(FATAL_ERROR "gear_add_shader: 目标不存在：${TARGET}")
     endif()
 
-    if(NOT A_TYPE)
-        message(FATAL_ERROR "gear_add_shader: 缺少 TYPE（${SOURCE}）")
-    endif()
+    _gear_shader_parse_source("${SOURCE}" _resolved_type _artifact_stem _array_name)
 
-    set(_profile "${_GEAR_SHADER_PROFILE_${A_TYPE}}")
+    set(_profile_key "_GEAR_SHADER_PROFILE_${_resolved_type}")
+    set(_profile "${${_profile_key}}")
     if(NOT _profile)
         message(FATAL_ERROR
-            "gear_add_shader: 未知着色器类型 \"${A_TYPE}\"（${SOURCE}）。\n"
+            "gear_add_shader: 未知着色器类型 \"${_resolved_type}\"（${SOURCE}）。\n"
             "可用类型：Vertex Hull Domain Geometry Pixel Compute Amplification Mesh Lib")
     endif()
 
@@ -237,7 +307,7 @@ function(gear_add_shader TARGET SOURCE)
             "gear_add_shader: 源文件不在 SOURCE_DIR 下：${_src}\nSOURCE_DIR = ${_source_root}")
     endif()
     get_filename_component(_rel_dir "${_rel}" DIRECTORY)
-    get_filename_component(_name "${_rel}" NAME_WE)
+    set(_name "${_artifact_stem}")
     if(_rel_dir)
         set(_rel_prefix "${_rel_dir}/")
     else()
@@ -351,7 +421,7 @@ function(gear_add_shader TARGET SOURCE)
     set(_tmp_dir "${CMAKE_CURRENT_BINARY_DIR}/shadertmp")
     if(_mode STREQUAL "HEADER")
         set(_tmp "${_tmp_dir}/${_rel_prefix}${_name}.h")
-        list(APPEND _dxc -Vn "g_${_name}Bytes" -Fh "${_tmp}")
+        list(APPEND _dxc -Vn "${_array_name}" -Fh "${_tmp}")
     else()
         list(APPEND _dxc -Fo "${_final}")
     endif()
@@ -377,7 +447,7 @@ function(gear_add_shader TARGET SOURCE)
             COMMAND ${_dxc} "${_src}"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_tmp}" "${_final}"
             DEPENDS ${_deps}
-            COMMENT "HLSL ${_rel} (${A_TYPE} -> HEADER)"
+            COMMENT "HLSL ${_rel} (${_resolved_type} -> HEADER)"
             COMMAND_EXPAND_LISTS
             VERBATIM
         )
@@ -393,7 +463,7 @@ function(gear_add_shader TARGET SOURCE)
                     "${_out_compiled}/${_rel_dir}" "${_tmp_dir}/${_rel_dir}"
             COMMAND ${_dxc} "${_src}"
             DEPENDS ${_deps}
-            COMMENT "HLSL ${_rel} (${A_TYPE} -> CSO)"
+            COMMENT "HLSL ${_rel} (${_resolved_type} -> CSO)"
             COMMAND_EXPAND_LISTS
             VERBATIM
         )
@@ -460,24 +530,17 @@ function(gear_shader_apply_header_deps TARGET)
 endfunction()
 
 # -----------------------------------------------------------------------------
-# 批量版本：每个条目写作 "相对路径|类型"
+# 批量版本：每个条目写作 "相对路径"，文件名必须为 name.type.hlsl（类型自动推导）
 #
 #   gear_add_shaders(Engine
-#       "Bloom/BloomFilterPS.hlsl|Pixel"
-#       "GammaCorrectCS.hlsl|Compute"
+#       "Bloom/BloomFilter.ps.hlsl"
+#       "GammaCorrect.cs.hlsl"
 #   )
 #
 # 需要为单个着色器追加设置时，直接调用 gear_add_shader。
 # -----------------------------------------------------------------------------
 function(gear_add_shaders TARGET)
     foreach(_entry IN LISTS ARGN)
-        string(REPLACE "|" ";" _parts "${_entry}")
-        list(LENGTH _parts _count)
-        if(NOT _count EQUAL 2)
-            message(FATAL_ERROR "gear_add_shaders: 条目格式应为 \"相对路径|类型\"，收到 \"${_entry}\"")
-        endif()
-        list(GET _parts 0 _source)
-        list(GET _parts 1 _type)
-        gear_add_shader(${TARGET} "${_source}" TYPE ${_type})
+        gear_add_shader(${TARGET} "${_entry}")
     endforeach()
 endfunction()

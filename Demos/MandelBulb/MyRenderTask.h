@@ -9,7 +9,7 @@ class MyRenderTask : public RenderTask
 public:
 
 	MyRenderTask() :
-		accumulateShader(Shader::create(L"AccumulateShader.cso")),
+		accumulateShader(Shader::create(L"AccumulateShader.ps.cso")),
 		accumulatedTexture(ResourceManager::createGraphicsTexture(Graphics::getWidth(),
 	                                                              Graphics::getHeight(),
 	                                                              FMT::RGBA16F,

@@ -10,11 +10,11 @@
 
 #include <Gear/Core/TOPOLOGY.h>
 
-#include <CompiledShaders/PrimitiveBatch/PrimitiveBatchLineGS.h>
+#include <CompiledShaders/PrimitiveBatch/PrimitiveBatchLine.gs.h>
 
-#include <CompiledShaders/PrimitiveBatch/PrimitiveBatchLineVS.h>
+#include <CompiledShaders/PrimitiveBatch/PrimitiveBatchLine.vs.h>
 
-#include <CompiledShaders/PrimitiveBatch/PrimitiveBatchPS.h>
+#include <CompiledShaders/PrimitiveBatch/PrimitiveBatch.ps.h>
 
 namespace Gear::Core::Gear2D
 {

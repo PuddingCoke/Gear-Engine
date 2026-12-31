@@ -3,7 +3,7 @@
 # =============================================================================
 gear_add_demo(SmoothLife
     SHADERS
-        "EvolveCS.hlsl|Compute"
-        "VisualizeCS.hlsl|Compute"
-        "WhiteNoiseCS.hlsl|Compute"
+        "Evolve.cs.hlsl"
+        "Visualize.cs.hlsl"
+        "WhiteNoise.cs.hlsl"
 )

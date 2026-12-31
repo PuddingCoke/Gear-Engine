@@ -4,7 +4,7 @@
 
 #include <Gear/Core/Graphics.h>
 
-#include <CompiledShaders/GammaCorrectCS.h>
+#include <CompiledShaders/GammaCorrect.cs.h>
 
 namespace Gear::Effect::GammaCorrectEffect
 {

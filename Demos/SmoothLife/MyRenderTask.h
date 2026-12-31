@@ -17,11 +17,11 @@ public:
 	                                                        1,
 	                                                        false))
 	{
-		whiteNoiseState = PipelineStateBuilder::build(Shader::create(L"WhiteNoiseCS.cso"));
+		whiteNoiseState = PipelineStateBuilder::build(Shader::create(L"WhiteNoise.cs.cso"));
 
-		evolveState = PipelineStateBuilder::build(Shader::create(L"EvolveCS.cso"));
+		evolveState = PipelineStateBuilder::build(Shader::create(L"Evolve.cs.cso"));
 
-		visualizeState = PipelineStateBuilder::build(Shader::create(L"VisualizeCS.cso"));
+		visualizeState = PipelineStateBuilder::build(Shader::create(L"Visualize.cs.cso"));
 
 		swapTexture = ResourceManager::createSwapTexture([]
 		{

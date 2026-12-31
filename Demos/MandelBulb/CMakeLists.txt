@@ -3,5 +3,5 @@
 # =============================================================================
 gear_add_demo(MandelBulb
     SHADERS
-        "AccumulateShader.hlsl|Pixel"
+        "AccumulateShader.ps.hlsl"
 )

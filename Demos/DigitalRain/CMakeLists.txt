@@ -3,7 +3,7 @@
 # =============================================================================
 gear_add_demo(DigitalRain
     SHADERS
-        "SpriteVS.hlsl|Vertex"
-        "SpriteGS.hlsl|Geometry"
-        "SpritePS.hlsl|Pixel"
+        "Sprite.vs.hlsl"
+        "Sprite.gs.hlsl"
+        "Sprite.ps.hlsl"
 )

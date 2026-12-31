@@ -23,7 +23,7 @@ public:
 	} sceneInfo;
 
 	Scene(const std::string& filePath, ResourceManager& resManager, const DXGI_FORMAT rtvFormat) :
-		vertexShader(Shader::create(L"PBRVS.cso")), pixelShader(Shader::create(L"PBRPS.cso"))
+		vertexShader(Shader::create(L"PBR.vs.cso")), pixelShader(Shader::create(L"PBR.ps.cso"))
 	{
 		Assimp::Importer importer;
 

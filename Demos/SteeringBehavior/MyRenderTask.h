@@ -17,9 +17,9 @@ public:
 	                                                         false,
 	                                                         DirectX::Colors::White)),
 		arrowTexture(resManager->createRenderTextureView(L"arrow.png")),
-		vehicleVS(Shader::create(L"VehicleVS.cso")),
-		vehicleGS(Shader::create(L"VehicleGS.cso")),
-		vehiclePS(Shader::create(L"VehiclePS.cso")),
+		vehicleVS(Shader::create(L"Vehicle.vs.cso")),
+		vehicleGS(Shader::create(L"Vehicle.gs.cso")),
+		vehiclePS(Shader::create(L"Vehicle.ps.cso")),
 		simulationParam{}
 	{
 		{
@@ -75,7 +75,7 @@ public:
 			maxSpeedMaxForce->getBuffer()->setName(L"Max Speed Max Force Buffer");
 		}
 
-		stepState = PipelineStateBuilder::build(Shader::create(L"StepCS.cso"));
+		stepState = PipelineStateBuilder::build(Shader::create(L"Step.cs.cso"));
 
 		vehicleRenderState = PipelineStateBuilder()
 		                         .setRasterizerState(PipelineStateHelper::rasterCullBack)

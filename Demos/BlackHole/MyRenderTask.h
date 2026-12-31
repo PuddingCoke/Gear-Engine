@@ -9,8 +9,8 @@ class MyRenderTask : public RenderTask
 public:
 
 	MyRenderTask() :
-		blackHoleShader(Shader::create(L"BlackHolePS.cso")),
-		colorGradingShader(Shader::create(L"ColorGradingPS.cso")),
+		blackHoleShader(Shader::create(L"BlackHole.ps.cso")),
+		colorGradingShader(Shader::create(L"ColorGrading.ps.cso")),
 		noiseTexture(resManager->createRenderTextureView(L"Noise.png")),
 		diskTexture(resManager->createRenderTextureView(L"Disk.jpg")),
 		originTexture(ResourceManager::createGraphicsTexture(Graphics::getWidth(),

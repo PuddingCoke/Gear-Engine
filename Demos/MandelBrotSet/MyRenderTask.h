@@ -17,7 +17,7 @@ public:
 	                                                        1,
 	                                                        false))
 	{
-		computeState = PipelineStateBuilder::build(Shader::create(L"ComputeCS.cso"));
+		computeState = PipelineStateBuilder::build(Shader::create(L"Compute.cs.cso"));
 
 		Graphics::setExposure(1.9f);
 

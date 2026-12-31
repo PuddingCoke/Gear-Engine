@@ -2,11 +2,11 @@
 
 #include <Gear/Core/Internal/GlobalShaderInternal.h>
 
-#include <CompiledShaders/FullScreen/FullScreenVS.h>
+#include <CompiledShaders/FullScreen/FullScreen.vs.h>
 
-#include <CompiledShaders/FullScreen/FullScreenPS.h>
+#include <CompiledShaders/FullScreen/FullScreen.ps.h>
 
-#include <CompiledShaders/TextureCube/TextureCubeVS.h>
+#include <CompiledShaders/TextureCube/TextureCube.vs.h>
 
 namespace Gear::Core::GlobalShader
 {

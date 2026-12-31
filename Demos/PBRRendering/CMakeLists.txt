@@ -3,10 +3,10 @@
 # =============================================================================
 gear_add_demo(PBRRendering
     SHADERS
-        "PBRVS.hlsl|Vertex"
-        "PBRPS.hlsl|Pixel"
-        "IrradiancePS.hlsl|Pixel"
-        "PrefilterVS.hlsl|Vertex"
-        "PrefilterPS.hlsl|Pixel"
-        "SkyboxPS.hlsl|Pixel"
+        "PBR.vs.hlsl"
+        "PBR.ps.hlsl"
+        "Irradiance.ps.hlsl"
+        "Prefilter.vs.hlsl"
+        "Prefilter.ps.hlsl"
+        "Skybox.ps.hlsl"
 )

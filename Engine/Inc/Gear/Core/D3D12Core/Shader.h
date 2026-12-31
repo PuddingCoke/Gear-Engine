@@ -27,13 +27,12 @@ namespace Gear::Core::D3D12Core
 
 		void operator=(const Shader&) = delete;
 
-		D3D12_SHADER_BYTECODE getByteCode() const;
-
 		static ShaderPtr create(const uint8_t* const bytes, const size_t byteSize);
 
-		static ShaderPtr create(const Utils::File::CompiledShaderPath& filePath);
-
-		static ShaderPtr create(const Utils::File::ShaderPath& filePath, const ShaderType type);
+		//根据文件扩展名创建着色器：
+		//.cso  从 Assets/Shaders/CompiledShaders/ 读取已编译字节码
+		//.hlsl 从 Assets/Shaders/ 读取源码，并按 name.type.hlsl 文件名推导类型后编译
+		static ShaderPtr create(const std::wstring& filePath);
 
 		//bytes
 		//注意：字节的生命周期必须大于等于着色器的生命周期
@@ -44,6 +43,8 @@ namespace Gear::Core::D3D12Core
 
 		//hlsl
 		Shader(const Utils::File::ShaderPath& filePath, const ShaderType type);
+
+		D3D12_SHADER_BYTECODE getByteCode() const;
 
 		ComPtr<ID3D12ShaderReflection> getReflection() const;
 

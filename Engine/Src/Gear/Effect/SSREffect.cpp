@@ -1,10 +1,10 @@
 #include <Gear/Effect/SSREffect.h>
 
-#include <CompiledShaders/SSR/HiZCopyCS.h>
+#include <CompiledShaders/SSR/HiZCopy.cs.h>
 
-#include <CompiledShaders/SSR/HiZCreateCS.h>
+#include <CompiledShaders/SSR/HiZCreate.cs.h>
 
-#include <CompiledShaders/SSR/HiZProcessPS.h>
+#include <CompiledShaders/SSR/HiZProcess.ps.h>
 
 namespace Gear::Effect
 {

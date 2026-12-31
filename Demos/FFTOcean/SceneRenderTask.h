@@ -20,13 +20,13 @@ public:
 		cascade{ makeUnique<WaveCascade>(textureResolution, context),
 		         makeUnique<WaveCascade>(textureResolution, context),
 		         makeUnique<WaveCascade>(textureResolution, context) },
-		textureCubePS(Shader::create(L"TextureCubePS.cso")),
-		gridDebugVS(Shader::create(L"GridDebugVS.cso")),
-		gridDebugPS(Shader::create(L"GridDebugPS.cso")),
-		oceanVS(Shader::create(L"OceanVS.cso")),
-		oceanHS(Shader::create(L"OceanHS.cso")),
-		oceanDS(Shader::create(L"OceanDS.cso")),
-		oceanPS(Shader::create(L"OceanPS.cso")),
+		textureCubePS(Shader::create(L"TextureCube.ps.cso")),
+		gridDebugVS(Shader::create(L"GridDebug.vs.cso")),
+		gridDebugPS(Shader::create(L"GridDebug.ps.cso")),
+		oceanVS(Shader::create(L"Ocean.vs.cso")),
+		oceanHS(Shader::create(L"Ocean.hs.cso")),
+		oceanDS(Shader::create(L"Ocean.ds.cso")),
+		oceanPS(Shader::create(L"Ocean.ps.cso")),
 		originTexture(makeUnique<RenderTextureView>(originTexture)),
 		renderOcean(true)
 	{
@@ -62,18 +62,18 @@ public:
 		                 .setPS(*oceanPS)
 		                 .build();
 
-		spectrumState = PipelineStateBuilder::build(Shader::create(L"SpectrumCS.cso"));
+		spectrumState = PipelineStateBuilder::build(Shader::create(L"Spectrum.cs.cso"));
 
-		conjugateState = PipelineStateBuilder::build(Shader::create(L"ConjugateCS.cso"));
+		conjugateState = PipelineStateBuilder::build(Shader::create(L"Conjugate.cs.cso"));
 
 		displacementSpectrumState =
-			PipelineStateBuilder::build(Shader::create(L"DisplacementSpectrumCS.cso"));
+			PipelineStateBuilder::build(Shader::create(L"DisplacementSpectrum.cs.cso"));
 
-		ifftState = PipelineStateBuilder::build(Shader::create(L"IFFTCS.cso"));
+		ifftState = PipelineStateBuilder::build(Shader::create(L"IFFT.cs.cso"));
 
-		permutationState = PipelineStateBuilder::build(Shader::create(L"PermutationCS.cso"));
+		permutationState = PipelineStateBuilder::build(Shader::create(L"Permutation.cs.cso"));
 
-		waveMergeState = PipelineStateBuilder::build(Shader::create(L"WaveMergeCS.cso"));
+		waveMergeState = PipelineStateBuilder::build(Shader::create(L"WaveMerge.cs.cso"));
 
 		tildeh0Texture = createTexture(textureResolution, FMT::RG32F);
 

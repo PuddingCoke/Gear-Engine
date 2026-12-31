@@ -23,10 +23,10 @@
 # 单个 Demo 的 CMakeLists.txt 只需要：
 #   gear_add_demo(BlackHole
 #       SHADERS
-#           "ColorGradingPS.hlsl|Pixel"
-#           "BlackHolePS.hlsl|Pixel")
+#           "ColorGrading.ps.hlsl"
+#           "BlackHole.ps.hlsl")
 # SOURCES / HEADERS 省略时自动取当前目录的 *.cpp / *.h。
-# SHADERS 中的路径相对 <当前目录>/PrecompileShaders。
+# SHADERS 中的路径相对 <当前目录>/PrecompileShaders；类型从 name.type.hlsl 推导。
 # =============================================================================
 
 if(NOT DEFINED GEAR_DXC_EXECUTABLE)
@@ -184,7 +184,7 @@ endfunction()
 #
 #   gear_add_demo(<target>
 #       [SOURCES ...] [HEADERS ...]          # 省略则取当前目录 *.cpp / *.h
-#       [SHADERS "相对路径|类型" ...]         # 相对 PrecompileShaders；类型见 GearShader.cmake
+#       [SHADERS "相对路径" ...]              # 相对 PrecompileShaders；文件名必须为 name.type.hlsl，类型自动推导
 #       [SHADER_MODE CSO|HEADER]             # 默认 CSO
 #       [SHADER_OUTPUT_DIR <目录>]           # 仅 CSO 使用，默认 <输出目录>/Assets/Shaders
 #       [ASSETS_DIR <目录>]                  # 默认 "Assets"
@@ -351,15 +351,7 @@ function(gear_add_demo TARGET)
         )
 
         foreach(_entry IN LISTS A_SHADERS)
-            string(REPLACE "|" ";" _parts "${_entry}")
-            list(LENGTH _parts _count)
-            if(NOT _count EQUAL 2)
-                message(FATAL_ERROR
-                    "gear_add_demo: 着色器条目格式应为 \"相对路径|类型\"，收到 \"${_entry}\"（${TARGET}）")
-            endif()
-            list(GET _parts 0 _source)
-            list(GET _parts 1 _type)
-            gear_add_shader(${TARGET} "${_source}" TYPE ${_type})
+            gear_add_shader(${TARGET} "${_entry}")
         endforeach()
     endif()
 endfunction()

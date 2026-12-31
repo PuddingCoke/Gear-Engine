@@ -6,17 +6,17 @@
 
 #include <Gear/Utils/File.h>
 
-#include <CompiledShaders/Bloom/BloomFilterPS.h>
+#include <CompiledShaders/Bloom/BloomFilter.ps.h>
 
-#include <CompiledShaders/Bloom/BloomFinalPS.h>
+#include <CompiledShaders/Bloom/BloomFinal.ps.h>
 
-#include <CompiledShaders/Bloom/BloomVBlurCS.h>
+#include <CompiledShaders/Bloom/BloomVBlur.cs.h>
 
-#include <CompiledShaders/Bloom/BloomHBlurCS.h>
+#include <CompiledShaders/Bloom/BloomHBlur.cs.h>
 
-#include <CompiledShaders/Bloom/BloomDownSamplePS.h>
+#include <CompiledShaders/Bloom/BloomDownSample.ps.h>
 
-#include <CompiledShaders/Bloom/BloomKarisAveragePS.h>
+#include <CompiledShaders/Bloom/BloomKarisAverage.ps.h>
 
 namespace Gear::Effect
 {

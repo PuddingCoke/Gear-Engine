@@ -3,6 +3,6 @@
 # =============================================================================
 gear_add_demo(BlackHole
     SHADERS
-        "BlackHolePS.hlsl|Pixel"
-        "ColorGradingPS.hlsl|Pixel"
+        "BlackHole.ps.hlsl"
+        "ColorGrading.ps.hlsl"
 )

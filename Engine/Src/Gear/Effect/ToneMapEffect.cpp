@@ -4,7 +4,7 @@
 
 #include <Gear/Core/Graphics.h>
 
-#include <CompiledShaders/ToneMapCS.h>
+#include <CompiledShaders/ToneMap.cs.h>
 
 namespace Gear::Effect::ToneMapEffect
 {

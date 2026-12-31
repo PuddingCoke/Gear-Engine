@@ -34,9 +34,9 @@ std::vector<std::wstring> split(std::wstring str, const wchar_t separator)
 }
 
 TextBatch::TextBatch(ResourceManager& resManager, const File::Path& filePath) :
-	spriteVS(Shader::create(L"SpriteVS.cso")),
-	spriteGS(Shader::create(L"SpriteGS.cso")),
-	spritePS(Shader::create(L"SpritePS.cso")),
+	spriteVS(Shader::create(L"Sprite.vs.cso")),
+	spriteGS(Shader::create(L"Sprite.gs.cso")),
+	spritePS(Shader::create(L"Sprite.ps.cso")),
 	textBuffer(ResourceManager::createStructuredBufferView(textArray.elementByteSize(),
                                                            textArray.totalByteSize(),
                                                            false,

@@ -68,6 +68,9 @@ namespace Gear::Utils::File
 
 #undef GEAR_DECLARE_PATH_CLASS
 
+	//返回不带 '.' 的扩展名，没有扩展名时返回空字符串
+	std::wstring getExtension(const std::wstring& filePath);
+
 	std::wstring readAllText(const Path& filePath);
 
 	std::vector<uint8_t> readAllBinary(const Path& filePath);

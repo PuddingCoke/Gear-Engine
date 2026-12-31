@@ -3,6 +3,6 @@
 # =============================================================================
 gear_add_demo(Fireworks
     SHADERS
-        "BurstFlashPS.hlsl|Pixel"
-        "TrailFadePS.hlsl|Pixel"
+        "BurstFlash.ps.hlsl"
+        "TrailFade.ps.hlsl"
 )

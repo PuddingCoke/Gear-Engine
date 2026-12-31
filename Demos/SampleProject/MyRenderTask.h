@@ -10,7 +10,7 @@ public:
 
 	MyRenderTask()
 	{
-		pixelShader = Shader::create(L"PixelShader.cso");
+		pixelShader = Shader::create(L"PixelShader.ps.cso");
 
 		pipelineState = PipelineStateBuilder().setDefaultFullScreenState().setPS(*pixelShader).build();
 	}

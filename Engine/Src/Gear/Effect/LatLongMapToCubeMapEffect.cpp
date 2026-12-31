@@ -4,9 +4,9 @@
 
 #include <Gear/Utils/Math.h>
 
-#include <CompiledShaders/TextureCube/EquirectangularVS.h>
+#include <CompiledShaders/TextureCube/Equirectangular.vs.h>
 
-#include <CompiledShaders/TextureCube/EquirectangularPS.h>
+#include <CompiledShaders/TextureCube/Equirectangular.ps.h>
 
 namespace Gear::Effect::LatLongMapToCubeMapEffect
 {

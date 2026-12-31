@@ -3,5 +3,5 @@
 # =============================================================================
 gear_add_demo(MandelBrotSet
     SHADERS
-        "ComputeCS.hlsl|Compute"
+        "Compute.cs.hlsl"
 )

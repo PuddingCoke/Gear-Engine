@@ -10,14 +10,13 @@ public:
 
 	MyRenderTask()
 	{
-		particleVS = Shader::create(L"ParticleVS.hlsl", ShaderType::VERTEX);
+		particleVS = Shader::create(L"Particle.vs.hlsl");
 
-		particleGS = Shader::create(L"ParticleGS.hlsl", ShaderType::GEOMETRY);
+		particleGS = Shader::create(L"Particle.gs.hlsl");
 
-		particlePS = Shader::create(L"ParticlePS.hlsl", ShaderType::PIXEL);
+		particlePS = Shader::create(L"Particle.ps.hlsl");
 
-		particleComputeState =
-			PipelineStateBuilder::build(Shader::create(L"ParticleCS.hlsl", ShaderType::COMPUTE));
+		particleComputeState = PipelineStateBuilder::build(Shader::create(L"Particle.cs.hlsl"));
 
 		particleRenderState = PipelineStateBuilder()
 		                          .setInputElements({ InputElementDesc(0), InputElementDesc(1) })

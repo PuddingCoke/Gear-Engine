@@ -12,10 +12,10 @@ public:
 
 	MyRenderTask() :
 		scene("E:/Assets/PBRRendering/DNA.obj", *resManager, FMT::RGBA16F),
-		skyboxPS(Shader::create(L"SkyboxPS.cso")),
-		prefilterVS(Shader::create(L"PrefilterVS.cso")),
-		prefilterPS(Shader::create(L"PrefilterPS.cso")),
-		irradiancePS(Shader::create(L"IrradiancePS.cso"))
+		skyboxPS(Shader::create(L"Skybox.ps.cso")),
+		prefilterVS(Shader::create(L"Prefilter.vs.cso")),
+		prefilterPS(Shader::create(L"Prefilter.ps.cso")),
+		irradiancePS(Shader::create(L"Irradiance.ps.cso"))
 	{
 		renderTexture = ResourceManager::createGraphicsTexture(
 			Graphics::getWidth(), Graphics::getHeight(), FMT::RGBA16F, 1, 1, false, DirectX::Colors::Black);

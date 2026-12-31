@@ -7,5 +7,5 @@
 # =============================================================================
 gear_add_demo(SampleProject
     SHADERS
-        "PixelShader.hlsl|Pixel"
+        "PixelShader.ps.hlsl"
 )

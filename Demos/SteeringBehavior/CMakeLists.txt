@@ -3,8 +3,8 @@
 # =============================================================================
 gear_add_demo(SteeringBehavior
     SHADERS
-        "StepCS.hlsl|Compute"
-        "VehicleVS.hlsl|Vertex"
-        "VehicleGS.hlsl|Geometry"
-        "VehiclePS.hlsl|Pixel"
+        "Step.cs.hlsl"
+        "Vehicle.vs.hlsl"
+        "Vehicle.gs.hlsl"
+        "Vehicle.ps.hlsl"
 )

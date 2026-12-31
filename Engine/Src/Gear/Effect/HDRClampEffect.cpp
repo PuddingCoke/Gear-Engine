@@ -2,7 +2,7 @@
 
 #include <Gear/Effect/Internal/HDRClampEffectInternal.h>
 
-#include <CompiledShaders/HDRClampCS.h>
+#include <CompiledShaders/HDRClamp.cs.h>
 
 namespace Gear::Effect::HDRClampEffect
 {

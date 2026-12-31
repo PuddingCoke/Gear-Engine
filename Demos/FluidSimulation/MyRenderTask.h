@@ -68,34 +68,34 @@ public:
 
 		simulationParam.vorticityIntensity = config.vorticityIntensity;
 
-		splatVelocityState = PipelineStateBuilder::build(Shader::create(L"SplatVelocityCS.cso"));
+		splatVelocityState = PipelineStateBuilder::build(Shader::create(L"SplatVelocity.cs.cso"));
 
-		splatColorState = PipelineStateBuilder::build(Shader::create(L"SplatColorCS.cso"));
+		splatColorState = PipelineStateBuilder::build(Shader::create(L"SplatColor.cs.cso"));
 
-		vorticityState = PipelineStateBuilder::build(Shader::create(L"VorticityCS.cso"));
+		vorticityState = PipelineStateBuilder::build(Shader::create(L"Vorticity.cs.cso"));
 
 		vorticityConfinementState =
-			PipelineStateBuilder::build(Shader::create(L"VorticityConfinementCS.cso"));
+			PipelineStateBuilder::build(Shader::create(L"VorticityConfinement.cs.cso"));
 
-		divergenceState = PipelineStateBuilder::build(Shader::create(L"DivergenceCS.cso"));
+		divergenceState = PipelineStateBuilder::build(Shader::create(L"Divergence.cs.cso"));
 
-		pressureResetState = PipelineStateBuilder::build(Shader::create(L"PressureResetCS.cso"));
+		pressureResetState = PipelineStateBuilder::build(Shader::create(L"PressureReset.cs.cso"));
 
-		pressureState = PipelineStateBuilder::build(Shader::create(L"PressureCS.cso"));
+		pressureState = PipelineStateBuilder::build(Shader::create(L"Pressure.cs.cso"));
 
-		gradientSubtractState = PipelineStateBuilder::build(Shader::create(L"GradientSubtractCS.cso"));
+		gradientSubtractState = PipelineStateBuilder::build(Shader::create(L"GradientSubtract.cs.cso"));
 
-		velocityAdvectionState = PipelineStateBuilder::build(Shader::create(L"VelocityAdvectionCS.cso"));
+		velocityAdvectionState = PipelineStateBuilder::build(Shader::create(L"VelocityAdvection.cs.cso"));
 
-		colorAdvectionState = PipelineStateBuilder::build(Shader::create(L"ColorAdvectionCS.cso"));
+		colorAdvectionState = PipelineStateBuilder::build(Shader::create(L"ColorAdvection.cs.cso"));
 
-		velocityBoundaryState = PipelineStateBuilder::build(Shader::create(L"VelocityBoundaryCS.cso"));
+		velocityBoundaryState = PipelineStateBuilder::build(Shader::create(L"VelocityBoundary.cs.cso"));
 
-		pressureBoundaryState = PipelineStateBuilder::build(Shader::create(L"PressureBoundaryCS.cso"));
+		pressureBoundaryState = PipelineStateBuilder::build(Shader::create(L"PressureBoundary.cs.cso"));
 
-		phongShadeState = PipelineStateBuilder::build(Shader::create(L"PhongShadeCS.cso"));
+		phongShadeState = PipelineStateBuilder::build(Shader::create(L"PhongShade.cs.cso"));
 
-		edgeHighlightState = PipelineStateBuilder::build(Shader::create(L"EdgeHighlightCS.cso"));
+		edgeHighlightState = PipelineStateBuilder::build(Shader::create(L"EdgeHighlight.cs.cso"));
 
 		effect = BloomEffect::create(*resManager, Graphics::getWidth(), Graphics::getHeight());
 

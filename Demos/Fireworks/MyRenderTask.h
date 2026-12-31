@@ -78,7 +78,7 @@ public:
 		                         .setPS(*GlobalShader::getFullScreenPS())
 		                         .build();
 
-		trailFadePS = Shader::create(L"TrailFadePS.cso");
+		trailFadePS = Shader::create(L"TrailFade.ps.cso");
 
 		trailFadeState = PipelineStateBuilder()
 		                     .setDefaultFullScreenState()
@@ -86,7 +86,7 @@ public:
 		                     .setPS(*trailFadePS)
 		                     .build();
 
-		burstFlashPS = Shader::create(L"BurstFlashPS.cso");
+		burstFlashPS = Shader::create(L"BurstFlash.ps.cso");
 
 		burstFlashState = PipelineStateBuilder()
 		                      .setDefaultFullScreenState()
