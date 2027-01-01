@@ -1,8 +1,4 @@
 # =============================================================================
 # Fireworks —— 从 Aurora 迁移的烟花示例
 # =============================================================================
-gear_add_demo(Fireworks
-    SHADERS
-        "BurstFlash.ps.hlsl"
-        "TrailFade.ps.hlsl"
-)
+gear_add_demo(Fireworks)

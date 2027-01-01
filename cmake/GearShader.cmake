@@ -8,7 +8,7 @@
 #
 # 目录约定：
 #   源文件全部位于 SOURCE_DIR（默认 <当前目录>/PrecompileShaders），
-#   gear_add_shader 的 <源文件> 参数相对 SOURCE_DIR。
+#   gear_add_shaders 会自动递归扫描其中的所有 *.hlsl，无需显式声明列表。
 #   产物统一放在 <OUTPUT_DIR>/CompiledShaders/ 下，并镜像源文件的相对路径，
 #   因此不同子目录可以安全地出现同名着色器。
 #
@@ -530,17 +530,39 @@ function(gear_shader_apply_header_deps TARGET)
 endfunction()
 
 # -----------------------------------------------------------------------------
-# 批量版本：每个条目写作 "相对路径"，文件名必须为 name.type.hlsl（类型自动推导）
+# 自动收集版本：递归扫描 SOURCE_DIR 下所有 *.hlsl 并编译
 #
-#   gear_add_shaders(Engine
-#       "Bloom/BloomFilter.ps.hlsl"
-#       "GammaCorrect.cs.hlsl"
-#   )
+#   gear_add_shaders(Engine)
 #
-# 需要为单个着色器追加设置时，直接调用 gear_add_shader。
+# 无需显式声明着色器列表；所有 *.hlsl 文件名必须符合 name.type.hlsl（类型自动推导）。
+# 非着色器辅助代码请使用 .hlsli 扩展名，避免被当作入口编译。
 # -----------------------------------------------------------------------------
 function(gear_add_shaders TARGET)
-    foreach(_entry IN LISTS ARGN)
-        gear_add_shader(${TARGET} "${_entry}")
+    if(NOT TARGET ${TARGET})
+        message(FATAL_ERROR "gear_add_shaders: 目标不存在：${TARGET}")
+    endif()
+
+    if(ARGN)
+        message(FATAL_ERROR
+            "gear_add_shaders: 不再接受显式着色器列表，会自动扫描 PrecompileShaders 下的所有 *.hlsl，收到：${ARGN}")
+    endif()
+
+    set(_source_root "${GEAR_SHADER_SOURCE_DIR}")
+    if(NOT _source_root)
+        set(_source_root "${CMAKE_CURRENT_SOURCE_DIR}/PrecompileShaders")
+    endif()
+    if(NOT IS_ABSOLUTE "${_source_root}")
+        set(_source_root "${CMAKE_CURRENT_SOURCE_DIR}/${_source_root}")
+    endif()
+    file(TO_CMAKE_PATH "${_source_root}" _source_root)
+    get_filename_component(_source_root "${_source_root}" ABSOLUTE)
+
+    # 目录不存在时视为空集，但仍保留 CONFIGURE_DEPENDS glob：
+    # 以后首次创建 PrecompileShaders 并加入 *.hlsl 时能自动触发重新配置。
+    file(GLOB_RECURSE _shaders CONFIGURE_DEPENDS "${_source_root}/*.hlsl")
+    list(SORT _shaders)
+    foreach(_src IN LISTS _shaders)
+        file(RELATIVE_PATH _rel "${_source_root}" "${_src}")
+        gear_add_shader(${TARGET} "${_rel}")
     endforeach()
 endfunction()

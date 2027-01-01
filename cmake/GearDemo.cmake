@@ -21,12 +21,9 @@
 #   set(GEAR_DEMO_SHADER_DEFINITIONS  ...)
 #
 # 单个 Demo 的 CMakeLists.txt 只需要：
-#   gear_add_demo(BlackHole
-#       SHADERS
-#           "ColorGrading.ps.hlsl"
-#           "BlackHole.ps.hlsl")
+#   gear_add_demo(BlackHole)
 # SOURCES / HEADERS 省略时自动取当前目录的 *.cpp / *.h。
-# SHADERS 中的路径相对 <当前目录>/PrecompileShaders；类型从 name.type.hlsl 推导。
+# PrecompileShaders 下的所有 *.hlsl 会自动收集并编译（文件名须为 name.type.hlsl）。
 # =============================================================================
 
 if(NOT DEFINED GEAR_DXC_EXECUTABLE)
@@ -184,8 +181,7 @@ endfunction()
 #
 #   gear_add_demo(<target>
 #       [SOURCES ...] [HEADERS ...]          # 省略则取当前目录 *.cpp / *.h
-#       [SHADERS "相对路径" ...]              # 相对 PrecompileShaders；文件名必须为 name.type.hlsl，类型自动推导
-#       [SHADER_MODE CSO|HEADER]             # 默认 CSO
+#       [SHADER_MODE CSO|HEADER]             # 默认 CSO；自动扫描 PrecompileShaders 下所有 *.hlsl
 #       [SHADER_OUTPUT_DIR <目录>]           # 仅 CSO 使用，默认 <输出目录>/Assets/Shaders
 #       [ASSETS_DIR <目录>]                  # 默认 "Assets"
 #       [SUBSYSTEM Console|Windows]          # 默认 Console
@@ -200,7 +196,12 @@ function(gear_add_demo TARGET)
     cmake_parse_arguments(PARSE_ARGV 1 A
         "NO_ASSET_COPY"
         "SUBSYSTEM;ENTRY;OUTPUT_DIR;ASSETS_DIR;SHADER_MODE;SHADER_OUTPUT_DIR"
-        "SOURCES;HEADERS;SHADERS;LIBS;INCLUDE_DIRS;DEFINITIONS;SHADER_INCLUDE_DIRS;SHADER_DEFINITIONS")
+        "SOURCES;HEADERS;LIBS;INCLUDE_DIRS;DEFINITIONS;SHADER_INCLUDE_DIRS;SHADER_DEFINITIONS")
+
+    if(A_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR
+            "gear_add_demo: 未知参数：${A_UNPARSED_ARGUMENTS}；着色器会自动扫描 PrecompileShaders 下的所有 *.hlsl，不再使用 SHADERS 参数")
+    endif()
 
     # ---- 源文件 ----
     if(A_SOURCES)
@@ -327,31 +328,28 @@ function(gear_add_demo TARGET)
         COMMENT "复制 Dlls"
         VERBATIM)
 
-    # ---- 着色器（对应 FxCompile + ObjectFileOutput） ----
-    if(A_SHADERS)
-        set(_shader_mode "${A_SHADER_MODE}")
-        if(NOT _shader_mode)
-            set(_shader_mode CSO)
-        endif()
-
-        set(_shader_out "${A_SHADER_OUTPUT_DIR}")
-        if(NOT _shader_out)
-            set(_shader_out "${_out_dir}/Assets/Shaders")
-        endif()
-
-        # 在函数作用域内设置项目默认，只影响下面这几个 gear_add_shader 调用。
-        # 产物实际写入 _shader_out/CompiledShaders，与运行时
-        # CompiledShaderPath（Assets/Shaders/CompiledShaders/）一致。
-        gear_shader_defaults(
-            MODE ${_shader_mode}
-            SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/PrecompileShaders"
-            OUTPUT_DIR "${_shader_out}"
-            INCLUDE_DIRS ${A_SHADER_INCLUDE_DIRS} ${GEAR_DEMO_SHADER_INCLUDE_DIRS}
-            DEFINITIONS ${A_SHADER_DEFINITIONS} ${GEAR_DEMO_SHADER_DEFINITIONS}
-        )
-
-        foreach(_entry IN LISTS A_SHADERS)
-            gear_add_shader(${TARGET} "${_entry}")
-        endforeach()
+    # ---- 着色器（自动扫描 PrecompileShaders 下所有 *.hlsl，目录不存在时为空集） ----
+    set(_shader_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/PrecompileShaders")
+    set(_shader_mode "${A_SHADER_MODE}")
+    if(NOT _shader_mode)
+        set(_shader_mode CSO)
     endif()
+
+    set(_shader_out "${A_SHADER_OUTPUT_DIR}")
+    if(NOT _shader_out)
+        set(_shader_out "${_out_dir}/Assets/Shaders")
+    endif()
+
+    # 在函数作用域内设置项目默认，只影响下面的自动收集调用。
+    # 产物实际写入 _shader_out/CompiledShaders，与运行时
+    # CompiledShaderPath（Assets/Shaders/CompiledShaders/）一致。
+    gear_shader_defaults(
+        MODE ${_shader_mode}
+        SOURCE_DIR "${_shader_source_dir}"
+        OUTPUT_DIR "${_shader_out}"
+        INCLUDE_DIRS ${A_SHADER_INCLUDE_DIRS} ${GEAR_DEMO_SHADER_INCLUDE_DIRS}
+        DEFINITIONS ${A_SHADER_DEFINITIONS} ${GEAR_DEMO_SHADER_DEFINITIONS}
+    )
+
+    gear_add_shaders(${TARGET})
 endfunction()

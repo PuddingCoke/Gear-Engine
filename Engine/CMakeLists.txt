@@ -120,37 +120,8 @@ gear_shader_defaults(
     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/PrecompileShaders"
 )
 
-# 着色器命名 name.type.hlsl，类型由文件名后缀自动推导（着色器模型由顶层 GEAR_SHADER_MODEL 统一）
-gear_add_shaders(Engine
-    "Bloom/BloomDownSample.ps.hlsl"
-    "Bloom/BloomFilter.ps.hlsl"
-    "Bloom/BloomFinal.ps.hlsl"
-    "Bloom/BloomHBlur.cs.hlsl"
-    "Bloom/BloomKarisAverage.ps.hlsl"
-    "Bloom/BloomVBlur.cs.hlsl"
-    "Dissipation/Dissipation.cs.hlsl"
-    "Dissipation/Dissipation.ps.hlsl"
-    "FullScreen/FullScreen.ps.hlsl"
-    "FullScreen/FullScreen.vs.hlsl"
-    "FXAA/ColorToColorLuma.ps.hlsl"
-    "FXAA/FXAA.ps.hlsl"
-    "GammaCorrect.cs.hlsl"
-    "HDRClamp.cs.hlsl"
-    "PrimitiveBatch/PrimitiveBatchCircle.gs.hlsl"
-    "PrimitiveBatch/PrimitiveBatchCircle.vs.hlsl"
-    "PrimitiveBatch/PrimitiveBatchLine.gs.hlsl"
-    "PrimitiveBatch/PrimitiveBatchLine.vs.hlsl"
-    "PrimitiveBatch/PrimitiveBatch.ps.hlsl"
-    "PrimitiveBatch/PrimitiveBatchRCLine.gs.hlsl"
-    "PrimitiveBatch/PrimitiveBatchRCLine.vs.hlsl"
-    "SSR/HiZCopy.cs.hlsl"
-    "SSR/HiZCreate.cs.hlsl"
-    "SSR/HiZProcess.ps.hlsl"
-    "TextureCube/Equirectangular.ps.hlsl"
-    "TextureCube/Equirectangular.vs.hlsl"
-    "TextureCube/TextureCube.vs.hlsl"
-    "ToneMap.cs.hlsl"
-)
+# 自动扫描 PrecompileShaders 下所有 *.hlsl；文件名须为 name.type.hlsl，类型由后缀自动推导
+gear_add_shaders(Engine)
 
 # 生成头必须先构建、再编译；同时也用于让 Ninja 在一次构建内完成重编与重链。
 gear_shader_apply_header_deps(Engine)

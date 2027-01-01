@@ -1,7 +1,4 @@
 # =============================================================================
 # MandelBulb —— 示例项目（对应 MandelBulb.vcxproj）
 # =============================================================================
-gear_add_demo(MandelBulb
-    SHADERS
-        "AccumulateShader.ps.hlsl"
-)
+gear_add_demo(MandelBulb)

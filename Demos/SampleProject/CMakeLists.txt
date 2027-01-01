@@ -5,7 +5,4 @@
 # 其余设置（IncludePath、库、延迟加载、Assets 与 Runtime 拷贝、
 # Build/SampleProject/<Config> 输出）全部走 GearDemo.cmake 的 gear_add_demo。
 # =============================================================================
-gear_add_demo(SampleProject
-    SHADERS
-        "PixelShader.ps.hlsl"
-)
+gear_add_demo(SampleProject)
