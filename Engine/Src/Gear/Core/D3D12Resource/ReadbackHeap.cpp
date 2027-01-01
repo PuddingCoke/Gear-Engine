@@ -27,7 +27,14 @@ namespace Gear::Core::D3D12Resource
 
 		const CD3DX12_RANGE readRange = CD3DX12_RANGE(begin, end);
 
-		getResource()->Map(0, &readRange, &dataPtr);
+		const HRESULT hr = getResource()->Map(0, &readRange, &dataPtr);
+
+		if (FAILED(hr))
+		{
+			LOGWARNING() << "映射回读堆失败，HRESULT" << LogIntegerMode::HEX << static_cast<uint32_t>(hr);
+
+			return nullptr;
+		}
 
 		return dataPtr;
 	}

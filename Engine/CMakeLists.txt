@@ -53,7 +53,8 @@ target_compile_definitions(Engine
         _CONSOLE
         USING_DIRECTX_HEADERS
         $<$<CONFIG:Debug>:_DEBUG>
-        $<$<CONFIG:Release>:NDEBUG>
+        $<$<OR:$<CONFIG:Release>,$<CONFIG:Profile>>:NDEBUG>
+        $<$<CONFIG:Profile>:PROFILE>
 )
 
 # 对应 WarningLevel=Level4；ExternalWarningLevel 使用 CMake 默认的 /external:W0。
@@ -61,26 +62,30 @@ target_compile_definitions(Engine
 target_compile_options(Engine
     PRIVATE
         /W4
-        $<$<CONFIG:Release>:/Oi>
-        $<$<CONFIG:Release>:/Gy>
-        $<$<CONFIG:Release>:/Zi>
+        $<$<OR:$<CONFIG:Release>,$<CONFIG:Profile>>:/Oi>
+        $<$<OR:$<CONFIG:Release>,$<CONFIG:Profile>>:/Gy>
+        $<$<OR:$<CONFIG:Release>,$<CONFIG:Profile>>:/Zi>
 )
 
-# 对应 WholeProgramOptimization（Release）
+# 对应 WholeProgramOptimization（Release / Profile）
 if(GEAR_IPO_SUPPORTED)
     set_property(TARGET Engine PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+    set_property(TARGET Engine PROPERTY INTERPROCEDURAL_OPTIMIZATION_PROFILE TRUE)
 endif()
 
 # 输出名与位置与原工程一致：
 #   Debug   -> $(SolutionDir)Libs\Engine-d.lib / Engine-d.pdb
 #   Release -> $(SolutionDir)Libs\Engine.lib   / Engine.pdb
+#   Profile -> $(SolutionDir)Libs\Engine-p.lib / Engine-p.pdb
 set_target_properties(Engine PROPERTIES
     OUTPUT_NAME "Engine"
     DEBUG_POSTFIX "-d"
+    PROFILE_POSTFIX "-p"
     ARCHIVE_OUTPUT_DIRECTORY "${GEAR_LIBS_DIR}"
     COMPILE_PDB_OUTPUT_DIRECTORY "${GEAR_LIBS_DIR}"
     COMPILE_PDB_NAME_DEBUG "Engine-d"
     COMPILE_PDB_NAME_RELEASE "Engine"
+    COMPILE_PDB_NAME_PROFILE "Engine-p"
 )
 
 # --- CommonShaderLayout.h ----------------------------------------------------

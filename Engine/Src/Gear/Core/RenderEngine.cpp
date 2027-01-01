@@ -12,6 +12,10 @@
 
 #include <Gear/Core/MainCamera.h>
 
+#include <Gear/Core/GpuProfiler.h>
+
+#include <Gear/Core/Internal/GpuProfilerInternal.h>
+
 #include <Gear/Core/GraphicsDevice.h>
 
 #include <Gear/Core/Internal/FMTInternal.h>
@@ -54,7 +58,11 @@
 
 #include <dxgi1_6.h>
 
+#include <algorithm>
+
 #include <unordered_map>
+
+#include <vector>
 
 namespace Gear::Core::RenderEngine
 {
@@ -281,6 +289,9 @@ namespace Gear::Core::RenderEngine
 
 		ImFont* largeFont;
 
+		//Frame Profile窗口中复用的GPU事件统计快照，避免每帧重新分配
+		std::vector<GpuProfiler::EventStat> frameProfileGpuStats;
+
 		//引用
 		D3D12Resource::Texture* renderTexture;
 
@@ -354,6 +365,8 @@ namespace Gear::Core::RenderEngine
 		commandQueue = makeUnique<D3D12Core::CommandQueue>(prepareGraphicsCommandList.get());
 
 		commandQueue->setName(L"Graphics Command Queue");
+
+		GpuProfiler::Internal::initialize(commandQueue->get());
 
 		//初始化线程局部资源
 		renderThreadLocalToken = makeUnique<RenderThreadLocal::Internal::InitializeToken>();
@@ -467,6 +480,7 @@ namespace Gear::Core::RenderEngine
 
 	RenderEngineImpl::~RenderEngineImpl()
 	{
+		GpuProfiler::Internal::release();
 	}
 
 	void RenderEngineImpl::submitCommandList(D3D12Core::CommandList* const commandList)
@@ -521,6 +535,8 @@ namespace Gear::Core::RenderEngine
 
 	void RenderEngineImpl::beginFrame()
 	{
+		GpuProfiler::Internal::beginFrame();
+
 		beginImGuiFrame();
 
 		commandQueue->begin();
@@ -627,6 +643,14 @@ namespace Gear::Core::RenderEngine
 		//放置于动态常量缓冲区域的影子数据都被更新完后
 		//因为这个方法会将影子数据拷贝到映射指针指向的数据
 		updateDynamicCBuffers();
+
+		{
+			const D3D12Core::GraphicsCommandList* const lastSubmittedCommandList =
+				static_cast<D3D12Core::GraphicsCommandList*>(commandQueue->getLastSubmittedCommandList());
+
+			GpuProfiler::Internal::resolveFrame(lastSubmittedCommandList ? lastSubmittedCommandList
+			                                                                : prepareGraphicsCommandList.get());
+		}
 
 		processCommandLists();
 	}
@@ -835,6 +859,62 @@ namespace Gear::Core::RenderEngine
 				ImGui::Text("FrameTime %.8f", Graphics::getDeltaTime() * 1000.f);
 				ImGui::Text("FrameRate %.1f", Graphics::getFrameRate());
 				ImGui::SliderInt("Sync Interval", &syncInterval, 0, 4);
+
+				ImGui::Separator();
+				ImGui::TextUnformatted("GPU Events");
+
+				int averageSampleCount = static_cast<int>(GpuProfiler::getAverageSampleCount());
+
+				if (ImGui::SliderInt("Avg Samples", &averageSampleCount, 1, 120))
+				{
+					GpuProfiler::setAverageSampleCount(static_cast<uint32_t>(averageSampleCount));
+				}
+
+				GpuProfiler::getEventStats(frameProfileGpuStats);
+
+				std::sort(frameProfileGpuStats.begin(),
+				          frameProfileGpuStats.end(),
+				          [](const GpuProfiler::EventStat& lhs, const GpuProfiler::EventStat& rhs)
+				{
+					return lhs.averageMs > rhs.averageMs;
+				});
+
+				if (frameProfileGpuStats.empty())
+				{
+					ImGui::TextUnformatted("No GPU timing data (Profile build required)");
+				}
+				else if (ImGui::BeginTable("FrameProfileGpuEvents",
+				                           4,
+				                           ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
+				                               ImGuiTableFlags_ScrollY,
+				                           ImVec2(0.f, 220.f)))
+				{
+					ImGui::TableSetupColumn("Event (ms)");
+					ImGui::TableSetupColumn("Avg");
+					ImGui::TableSetupColumn("Min");
+					ImGui::TableSetupColumn("Max");
+					ImGui::TableHeadersRow();
+
+					for (const GpuProfiler::EventStat& stat : frameProfileGpuStats)
+					{
+						ImGui::TableNextRow();
+
+						ImGui::TableSetColumnIndex(0);
+						ImGui::TextUnformatted(stat.name.c_str());
+
+						ImGui::TableSetColumnIndex(1);
+						ImGui::Text("%.3f", stat.averageMs);
+
+						ImGui::TableSetColumnIndex(2);
+						ImGui::Text("%.3f", stat.minMs);
+
+						ImGui::TableSetColumnIndex(3);
+						ImGui::Text("%.3f", stat.maxMs);
+					}
+
+					ImGui::EndTable();
+				}
+
 				ImGui::End();
 
 				Graphics::Internal::imGuiCall();
@@ -845,6 +925,8 @@ namespace Gear::Core::RenderEngine
 				lastUsableGraphicsCommandList =
 					static_cast<D3D12Core::GraphicsCommandList*>(commandQueue->getLastUsableCommandList());
 			}
+
+			lastUsableGraphicsCommandList->beginEvent("ImGui");
 
 			lastUsableGraphicsCommandList->trackAndSetResourceState(
 				getRenderTexture(),
@@ -861,6 +943,8 @@ namespace Gear::Core::RenderEngine
 			lastUsableGraphicsCommandList->setDefRenderTarget();
 
 			ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), lastUsableGraphicsCommandList->get());
+
+			lastUsableGraphicsCommandList->endEvent();
 		}
 	}
 

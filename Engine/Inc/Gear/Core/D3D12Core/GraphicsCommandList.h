@@ -7,6 +7,8 @@
 
 #include <Gear/Core/D3D12Resource/UploadHeap.h>
 
+#include <cstddef>
+
 namespace Gear::Core::D3D12Core
 {
 	CREATESAFETYPE(GraphicsCommandList);
@@ -30,6 +32,39 @@ namespace Gear::Core::D3D12Core
 
 		void setDescriptorHeap(ID3D12DescriptorHeap* const resourceHeap,
 		                       ID3D12DescriptorHeap* const samplerHeap);
+
+		// 在命令流当前位置插入 PIX 命名区间开始或单点标记（endEvent结束最近一次beginEvent）
+		// 调用要求：命令列表必须处于 open 状态；Begin/End 必须在同一命令列表内严格配对（可嵌套）
+		// color：PIX_COLOR(r, g, b) 生成的颜色值；传 0 时根据 name 哈希自动生成
+		// name只接受字符串字面量：通过字符数组引用模板在编译期约束，不接受const char*、std::string::c_str()等动态字符串
+		// PROFILE 下同一帧内同名事件仅第一次记录GPU耗时，后续重复事件会被跳过并输出警告
+		template<size_t N>
+		void beginEvent(const char (&name)[N], const uint32_t color = 0u) const
+		{
+			beginEventInternal(name, color);
+		}
+
+		void endEvent() const;
+
+		// 与beginEvent相同，name只接受字符串字面量
+		template<size_t N>
+		void setMarker(const char (&name)[N], const uint32_t color = 0u) const
+		{
+			setMarkerInternal(name, color);
+		}
+
+		// 在命令流当前位置插入一个时间戳查询（D3D12_QUERY_TYPE_TIMESTAMP）
+		// 调用要求：命令列表必须处于 open 状态；queryIndex 必须在该查询堆范围内
+		void writeTimestamp(ID3D12QueryHeap* const queryHeap, const uint32_t queryIndex) const;
+
+		// 将 [startIndex, startIndex + count) 的查询结果解析到目标缓冲
+		// 调用要求：命令列表必须处于 open 状态；目标缓冲应处于 COPY_DEST 状态；dstOffset 必须 8 字节对齐
+		void resolveQueryData(ID3D12QueryHeap* const queryHeap,
+		                      const D3D12_QUERY_TYPE queryType,
+		                      const uint32_t startIndex,
+		                      const uint32_t count,
+		                      ID3D12Resource* const dstResource,
+		                      const uint64_t dstOffset) const;
 
 		void setPipelineState(ID3D12PipelineState* const pipelineState) const;
 
@@ -157,6 +192,10 @@ namespace Gear::Core::D3D12Core
 		                       const D3D12_BOX* pSrcBox);
 
 	private:
+
+		void beginEventInternal(const char* const name, const uint32_t color) const;
+
+		void setMarkerInternal(const char* const name, const uint32_t color) const;
 
 		//{ resource, sampler }
 		ID3D12DescriptorHeap* currentDescriptorHeaps[2];

@@ -61,6 +61,8 @@ namespace Gear::Utils
 
 		T& back();
 
+		const T& back() const;
+
 		const T& operator[](const size_t index) const;
 
 		T& operator[](const size_t index);
@@ -219,6 +221,17 @@ namespace Gear::Utils
 
 	template<typename T, size_t N>
 	inline T& StaticVector<T, N>::back()
+	{
+		if (idx == 0ull)
+		{
+			THROWLOG(LOGERROR() << "无法获取容器" << name << "的末尾元素");
+		}
+
+		return arr[idx - 1ull];
+	}
+
+	template<typename T, size_t N>
+	inline const T& StaticVector<T, N>::back() const
 	{
 		if (idx == 0ull)
 		{

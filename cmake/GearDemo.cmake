@@ -6,7 +6,7 @@
 #   LibraryPath                  -> Libs（全部静态库由 GearStaticLibs 目标统一链接）
 #   OutDir                       -> Build/<项目>/<Config>
 #   WarningLevel/SDLCheck/字符集 -> 顶层统一（/W3 默认，另有 /sdl /utf-8 /permissive-）
-#   PreprocessorDefinitions      -> _CONSOLE + _DEBUG/NDEBUG
+#   PreprocessorDefinitions      -> _CONSOLE + _DEBUG（Debug）/ PROFILE + NDEBUG（Profile）/ NDEBUG（Release）
 #   AdditionalDependencies       -> GearStaticLibs（自动处理 -d 后缀）+ LIBS 追加
 #   PostBuildEvent(xcopy)        -> Demo 的 Assets、Runtime/Assets、Runtime/Dlls 三份拷贝
 #   FxCompile(ObjectFileOutput)  -> Assets/Shaders/CompiledShaders/<相对路径>.cso
@@ -49,7 +49,7 @@ function(_gear_scan_static_libs OUT_VAR)
         # GFSDK_SSAO_D3D12.win64.lib 变成 GFSDK_SSAO_D3D12
         get_filename_component(_name "${_lib}" NAME)
         string(REGEX REPLACE "\\.[Ll][Ii][Bb]$" "" _name "${_name}")
-        if(_name MATCHES "^Engine(-d)?$")
+        if(_name MATCHES "^Engine(-d|-p)?$")
             continue()
         endif()
         string(REGEX REPLACE "-d$" "" _base "${_name}")
@@ -242,7 +242,8 @@ function(gear_add_demo TARGET)
     target_compile_definitions(${TARGET} PRIVATE
         _CONSOLE
         $<$<CONFIG:Debug>:_DEBUG>
-        $<$<CONFIG:Release>:NDEBUG>
+        $<$<OR:$<CONFIG:Release>,$<CONFIG:Profile>>:NDEBUG>
+        $<$<CONFIG:Profile>:PROFILE>
         ${A_DEFINITIONS}
         ${GEAR_DEMO_DEFINITIONS}
     )
@@ -262,7 +263,7 @@ function(gear_add_demo TARGET)
     add_dependencies(${TARGET} GearCheckRuntimeDlls)
 
     # MSBuild 侧 Release 也开了 GenerateDebugInformation
-    target_link_options(${TARGET} PRIVATE "$<$<CONFIG:Release>:/DEBUG>")
+    target_link_options(${TARGET} PRIVATE "$<$<OR:$<CONFIG:Release>,$<CONFIG:Profile>>:/DEBUG>")
     if(A_ENTRY)
         target_link_options(${TARGET} PRIVATE "/ENTRY:${A_ENTRY}")
     endif()

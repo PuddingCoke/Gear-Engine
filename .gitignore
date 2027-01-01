@@ -367,6 +367,8 @@ FodyWeavers.xsd
 Engine.lib
 Engine-d.lib
 Engine-d.idb
+Engine-p.lib
+Engine-p.idb
 
 CompiledShaders/
 

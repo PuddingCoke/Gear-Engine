@@ -448,6 +448,8 @@ namespace Gear::Core::DynamicCBufferManager
 
 	void DynamicCBufferManagerImpl::recordCommands(D3D12Core::GraphicsCommandList* const commandList)
 	{
+		commandList->beginEvent("DynamicCBufferUpdate");
+
 		for (uint32_t regionIndex = 0; regionIndex < numRegion; regionIndex++)
 		{
 			bufferRegions[regionIndex]->updateMappedData();
@@ -475,6 +477,8 @@ namespace Gear::Core::DynamicCBufferManager
 		commandList->trackAndSetResourceState(buffer.get(), D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 
 		commandList->flushResourceBarriers();
+
+		commandList->endEvent();
 	}
 
 	UniquePtr<DynamicCBufferManagerImpl> impl;

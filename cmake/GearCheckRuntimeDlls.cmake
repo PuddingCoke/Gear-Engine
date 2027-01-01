@@ -33,7 +33,7 @@ set(_checked 0)
 
 foreach(_lib IN LISTS _libs)
     # Engine 自身也输出到 Libs，是静态库，不参与检查
-    if(_lib MATCHES "/Engine(-d)?\\.lib$")
+    if(_lib MATCHES "/Engine(-d|-p)?\\.lib$")
         continue()
     endif()
 

@@ -33,6 +33,14 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "profile",
+      "displayName": "Profile (Ninja + MSVC)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Profile"
+      }
     }
   ],
   "buildPresets": [
@@ -46,6 +54,13 @@
     {
       "name": "release",
       "configurePreset": "release",
+      "environment": {
+        "VSLANG": "1033"
+      }
+    },
+    {
+      "name": "profile",
+      "configurePreset": "profile",
       "environment": {
         "VSLANG": "1033"
       }

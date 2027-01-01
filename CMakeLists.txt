@@ -10,6 +10,11 @@
 #   cmake -S . -B out/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
 #   cmake --build out/debug
 #
+# 构建配置：
+#   Debug   调试符号 + _DEBUG + 调试运行时
+#   Release 优化（/O2、/Gy、/Oi、IPO）+ NDEBUG
+#   Profile 继承 Release 的编译/链接设置并额外定义 PROFILE（引擎产物 Engine-p.lib）
+#
 # 构建目录不要用 build/：Windows 文件系统不区分大小写，会和现有 MSBuild
 # 输出目录 Build/ 混在一起。这里统一使用 out/ 作为 CMake 的构建目录。
 # =============================================================================
@@ -43,9 +48,17 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # 单配置生成器（Ninja）未指定 CMAKE_BUILD_TYPE 时默认 Debug，
 # 否则 $<CONFIG> 为空，输出目录会退化。
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type (Debug/Release)" FORCE)
-    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS Debug Release)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type (Debug/Release/Profile)" FORCE)
+    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS Debug Release Profile)
 endif()
+
+# Profile 配置继承 Release 的编译/链接设置：
+# 自定义配置不会被 CMake 自动套用 CMAKE_CXX_FLAGS_RELEASE 等默认 flags，
+# 这里显式复制为普通变量（每次 configure 都跟随当前 Release flags）。
+set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
+set(CMAKE_EXE_LINKER_FLAGS_PROFILE "${CMAKE_EXE_LINKER_FLAGS_RELEASE}")
+set(CMAKE_SHARED_LINKER_FLAGS_PROFILE "${CMAKE_SHARED_LINKER_FLAGS_RELEASE}")
+set(CMAKE_STATIC_LINKER_FLAGS_PROFILE "${CMAKE_STATIC_LINKER_FLAGS_RELEASE}")
 
 # Ninja/Makefile 生成器下导出编译数据库
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)

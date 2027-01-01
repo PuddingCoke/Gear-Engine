@@ -2,6 +2,11 @@
 
 #include <Gear/Core/RenderEngine.h>
 
+#include <Gear/Core/Internal/GpuProfilerInternal.h>
+
+// pix3.h 依据 _DEBUG / PROFILE 自动启用 USE_PIX；未启用的配置（Release）下 PIXBeginEvent 等为空实现
+#include <WinPixEventRuntime/pix3.h>
+
 namespace Gear::Core::D3D12Core
 {
 	GraphicsCommandList::GraphicsCommandList(const D3D12_COMMAND_LIST_TYPE commandListType) :
@@ -37,6 +42,10 @@ namespace Gear::Core::D3D12Core
 
 		currentDescriptorHeaps[1] = nullptr;
 
+#ifdef PROFILE
+		GpuProfiler::Internal::resetEvents(this);
+#endif
+
 		resetCommandAllocator();
 
 		commandList->Reset(getCommandAllocator(), nullptr);
@@ -44,6 +53,10 @@ namespace Gear::Core::D3D12Core
 
 	void GraphicsCommandList::close()
 	{
+#ifdef PROFILE
+		GpuProfiler::Internal::resetEvents(this);
+#endif
+
 		commandList->Close();
 	}
 
@@ -307,5 +320,77 @@ namespace Gear::Core::D3D12Core
 	                                            const D3D12_BOX* pSrcBox)
 	{
 		commandList->CopyTextureRegion(pDst, dstX, dstY, dstZ, pSrc, pSrcBox);
+	}
+
+	namespace
+	{
+		// 0 表示按名字自动生成颜色；生成结果保持一定亮度
+		uint32_t resolveEventColor(const char* const name, const uint32_t color)
+		{
+			if (color != 0u)
+			{
+				return color;
+			}
+
+			// FNV-1a：同一个名字每次运行得到的颜色一致
+			uint32_t hash = 2166136261u;
+
+			for (const unsigned char* c = reinterpret_cast<const unsigned char*>(name); c && *c; ++c)
+			{
+				hash ^= static_cast<uint32_t>(*c);
+
+				hash *= 16777619u;
+			}
+
+			const uint8_t r = static_cast<uint8_t>(64u + ((hash >> 16) & 0x7Fu));
+			const uint8_t g = static_cast<uint8_t>(64u + ((hash >> 8) & 0x7Fu));
+			const uint8_t b = static_cast<uint8_t>(64u + (hash & 0x7Fu));
+
+			return PIX_COLOR(r, g, b);
+		}
+	}
+
+	void GraphicsCommandList::beginEventInternal(const char* const name, const uint32_t color) const
+	{
+		PIXBeginEvent(commandList.Get(),
+		              static_cast<UINT64>(resolveEventColor(name, color)),
+		              "%s",
+		              name ? name : "");
+
+#ifdef PROFILE
+		GpuProfiler::Internal::beginEvent(this, name);
+#endif
+	}
+
+	void GraphicsCommandList::endEvent() const
+	{
+#ifdef PROFILE
+		GpuProfiler::Internal::endEvent(this);
+#endif
+
+		PIXEndEvent(commandList.Get());
+	}
+
+	void GraphicsCommandList::setMarkerInternal(const char* const name, const uint32_t color) const
+	{
+		PIXSetMarker(commandList.Get(),
+		             static_cast<UINT64>(resolveEventColor(name, color)),
+		             "%s",
+		             name ? name : "");
+	}
+
+	void GraphicsCommandList::writeTimestamp(ID3D12QueryHeap* const queryHeap, const uint32_t queryIndex) const
+	{
+		commandList->EndQuery(queryHeap, D3D12_QUERY_TYPE_TIMESTAMP, queryIndex);
+	}
+
+	void GraphicsCommandList::resolveQueryData(ID3D12QueryHeap* const queryHeap,
+	                                           const D3D12_QUERY_TYPE queryType,
+	                                           const uint32_t startIndex,
+	                                           const uint32_t count,
+	                                           ID3D12Resource* const dstResource,
+	                                           const uint64_t dstOffset) const
+	{
+		commandList->ResolveQueryData(queryHeap, queryType, startIndex, count, dstResource, dstOffset);
 	}
 }

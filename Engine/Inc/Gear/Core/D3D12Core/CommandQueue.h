@@ -46,6 +46,9 @@ namespace Gear::Core::D3D12Core
 
 		CommandList* getLastUsableCommandList() const;
 
+		// 返回本帧最后提交的命令列表（按提交/执行顺序）；尚未开始一帧或已提交完毕后为空时返回 nullptr
+		CommandList* getLastSubmittedCommandList() const;
+
 	private:
 
 		//用于N重缓冲

@@ -167,6 +167,11 @@ namespace Gear::Core::D3D12Core
 		return lastUsableCommandList;
 	}
 
+	CommandList* CommandQueue::getLastSubmittedCommandList() const
+	{
+		return recordCommandLists.size() ? recordCommandLists.back() : nullptr;
+	}
+
 	void CommandQueue::signalFrameCPUReusable()
 	{
 		//Signal后要记录自增后的fenceValue
