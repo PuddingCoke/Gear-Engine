@@ -2,21 +2,15 @@
 
 #include <Gear/Core/GlobalShader.h>
 
-#include <Gear/Core/Graphics.h>
-
 #include <Gear/Utils/File.h>
-
-#include <CompiledShaders/Bloom/BloomFilter.ps.h>
-
-#include <CompiledShaders/Bloom/BloomFinal.ps.h>
-
-#include <CompiledShaders/Bloom/BloomVBlur.cs.h>
-
-#include <CompiledShaders/Bloom/BloomHBlur.cs.h>
 
 #include <CompiledShaders/Bloom/BloomDownSample.ps.h>
 
-#include <CompiledShaders/Bloom/BloomKarisAverage.ps.h>
+#include <CompiledShaders/Bloom/BloomThresholdDownSample.ps.h>
+
+#include <CompiledShaders/Bloom/BloomUpsample.ps.h>
+
+#include <CompiledShaders/Bloom/BloomFinal.ps.h>
 
 namespace Gear::Effect
 {
@@ -31,45 +25,28 @@ namespace Gear::Effect
 		EffectBase(refResManager),
 		outputTexture(ResourceManager::createGraphicsTexture(width, height, FMT::RGBA16F, 1, 1, false)),
 		lensDirtTexture(
-			refResManager.createRenderTextureView(Utils::File::EngineAssetsPath(L"bloom_dirt_mask.png"))),
-		filteredTexture(ResourceManager::createGraphicsTexture(width, height, FMT::RGBA16F, 1, 1, false))
+			refResManager.createRenderTextureView(Utils::File::EngineAssetsPath(L"bloom_dirt_mask.png")))
 	{
-		filteredTexture->getTexture()->setName(L"Bloom Effect Filtered Texture");
-
-		bloomFilter = Shader::create(g_BloomFilterPSBytes, sizeof(g_BloomFilterPSBytes));
-		bloomFinal = Shader::create(g_BloomFinalPSBytes, sizeof(g_BloomFinalPSBytes));
+		bloomThresholdDownSample =
+			Shader::create(g_BloomThresholdDownSamplePSBytes, sizeof(g_BloomThresholdDownSamplePSBytes));
 		bloomDownSample = Shader::create(g_BloomDownSamplePSBytes, sizeof(g_BloomDownSamplePSBytes));
-		bloomKarisAverage = Shader::create(g_BloomKarisAveragePSBytes, sizeof(g_BloomKarisAveragePSBytes));
+		bloomUpSample = Shader::create(g_BloomUpsamplePSBytes, sizeof(g_BloomUpsamplePSBytes));
+		bloomFinal = Shader::create(g_BloomFinalPSBytes, sizeof(g_BloomFinalPSBytes));
 
+		for (uint32_t i = 0; i < blurSteps; i++)
 		{
-			const float sigma[blurSteps] = { 0.44f, 0.57f, 0.8f, 1.32f, 3.3f };
+			const DirectX::XMUINT2 resolutions = DirectX::XMUINT2(
+				Utils::Math::max(1u, width >> (i + 1)), Utils::Math::max(1u, height >> (i + 1)));
 
-			for (uint32_t i = 0; i < blurSteps; i++)
+			swapTexture[i] = ResourceManager::createSwapTexture([=]
 			{
-				const DirectX::XMUINT2 resolutions = DirectX::XMUINT2(width >> (i + 1), height >> (i + 1));
+				return ResourceManager::createRenderTextureView(
+					resolutions.x, resolutions.y, FMT::RGBA16F, 1, 1, false);
+			});
 
-				swapTexture[i] = ResourceManager::createSwapTexture([=]
-				{
-					return ResourceManager::createRenderTextureView(
-						resolutions.x, resolutions.y, FMT::RGBA16F, 1, 1, false);
-				});
-
-				blurParam[i].texelSize = DirectX::XMFLOAT2(1.f / resolutions.x, 1.f / resolutions.y);
-				blurParam[i].iteration = iteration[i];
-				blurParam[i].sigma = sigma[i];
-
-				blurParamBuffer[i] = ResourceManager::createDefaultCBuffer(sizeof(BlurParam));
-
-				const std::wstring name = L"Blur Param Buffer ";
-
-				blurParamBuffer[i]->getBuffer()->setName((name + std::to_wstring(i)).c_str());
-
-				updateCurve(i);
-			}
+			swapTexture[i]->setName(L"Bloom Mip " + std::to_wstring(i + 1));
 		}
 
-		bloomParam.exposure = 1.f;
-		bloomParam.gamma = 1.f;
 		bloomParam.threshold = 1.f;
 		bloomParam.intensity = 1.f;
 		bloomParam.softThreshold = 1.f;
@@ -84,24 +61,16 @@ namespace Gear::Effect
 			    .setDepthStencilState(PipelineStateHelper::depthCompareNone);
 		};
 
-		bloomFilterState = getDefaultBuilder().setPS(*bloomFilter).build();
-
-		bloomKarisAverageState = getDefaultBuilder().setPS(*bloomKarisAverage).build();
+		bloomThresholdDownSampleState = getDefaultBuilder().setPS(*bloomThresholdDownSample).build();
 
 		bloomDownSampleState = getDefaultBuilder().setPS(*bloomDownSample).build();
 
 		bloomUpSampleState = getDefaultBuilder()
-		                         .setPS(*GlobalShader::getFullScreenPS())
+		                         .setPS(*bloomUpSample)
 		                         .setBlendState(PipelineStateHelper::blendAddtive)
 		                         .build();
 
 		bloomFinalState = getDefaultBuilder().setPS(*bloomFinal).build();
-
-		bloomHBlurState =
-			PipelineStateBuilder::build(Shader::create(g_BloomHBlurCSBytes, sizeof(g_BloomHBlurCSBytes)));
-
-		bloomVBlurState =
-			PipelineStateBuilder::build(Shader::create(g_BloomVBlurCSBytes, sizeof(g_BloomVBlurCSBytes)));
 	}
 
 	BloomEffect::~BloomEffect()
@@ -112,27 +81,27 @@ namespace Gear::Effect
 	{
 		context->beginEvent("BloomEffect");
 
-		bloomParam.exposure = Graphics::getExposure();
-
-		bloomParam.gamma = Graphics::getGamma();
-
 		context->setPrimitiveTopology(TOPOLOGY::TRIANGLELIST);
 
-		context->setViewportSimple(filteredTexture->get2Dimension());
-		context->setPipelineState(*bloomFilterState);
-		context->setRenderTargets({ filteredTexture->getRTVMip(0) }, {});
-		SETCONSTS({
-			context->setPSConstants({ inputTexture.getAllSRVIndex() }, co);
-			context->setPSConstants(5, &bloomParam, co);
-		});
-		context->drawQuad();
+		processCod(inputTexture);
+
+		context->endEvent();
+
+		return outputTexture.get();
+	}
+
+	void BloomEffect::processCod(RenderTextureView& inputTexture)
+	{
+		const uint32_t useKarisAverageFlag = useKarisAverage ? 1u : 0u;
 
 		context->setViewportSimple(swapTexture[0]->get2Dimension());
-		context->setPipelineState(*bloomKarisAverageState);
+		context->setPipelineState(*bloomThresholdDownSampleState);
 		context->setRenderTargets({ swapTexture[0]->getRTVMip(0) }, {});
 		SETCONSTS({
-			context->setPSConstants({ filteredTexture->getAllSRVIndex() }, co);
-			context->setPSConstants(4, &bloomParam, co);
+			context->setPSConstants({ inputTexture.getAllSRVIndex() }, co);
+			context->setPSConstants(1, &bloomParam.threshold, co);
+			context->setPSConstants(1, &bloomParam.softThreshold, co);
+			context->setPSConstants(1, &useKarisAverageFlag, co);
 		});
 		context->drawQuad();
 		swapTexture[0]->swap();
@@ -148,65 +117,25 @@ namespace Gear::Effect
 			swapTexture[i + 1]->swap();
 		}
 
-		context->setPipelineState(*bloomHBlurState);
-
-		SETCONSTS({
-			context->setCSConstants({ swapTexture[blurSteps - 1]->getAllSRVIndex(),
-			                          swapTexture[blurSteps - 1]->getUAVMipIndex(0) },
-			                        co);
-		});
-
-		context->setCSConstantBuffer(*blurParamBuffer[blurSteps - 1]);
-
-		context->dispatchDim(swapTexture[blurSteps - 1]->get3Dimension());
-		swapTexture[blurSteps - 1]->swap();
-
-		context->setPipelineState(*bloomVBlurState);
-
-		SETCONSTS({
-			context->setCSConstants({ swapTexture[blurSteps - 1]->getAllSRVIndex(),
-			                          swapTexture[blurSteps - 1]->getUAVMipIndex(0) },
-			                        co);
-		});
-
-		context->setCSConstantBuffer(*blurParamBuffer[blurSteps - 1]);
-
-		context->dispatchDim(swapTexture[blurSteps - 1]->get3Dimension());
-		swapTexture[blurSteps - 1]->swap();
+		//把 mip1~mip5 的降采样结果切到 write()，mip6 保持在 read() 作为累加起点
+		for (uint32_t i = 0; i < blurSteps - 1; i++)
+		{
+			swapTexture[i]->swap();
+		}
 
 		for (uint32_t i = 0; i < blurSteps - 1; i++)
 		{
-			context->setPipelineState(*bloomHBlurState);
+			const uint32_t level = blurSteps - 2 - i;
 
-			SETCONSTS({
-				context->setCSConstants({ swapTexture[blurSteps - 2 - i]->getAllSRVIndex(),
-				                          swapTexture[blurSteps - 2 - i]->getUAVMipIndex(0) },
-				                        co);
-			});
-
-			context->setCSConstantBuffer(*blurParamBuffer[blurSteps - 2 - i]);
-
-			context->dispatchDim(swapTexture[blurSteps - 2 - i]->get3Dimension());
-			swapTexture[blurSteps - 2 - i]->swap();
-
-			context->setPipelineState(*bloomVBlurState);
-
-			SETCONSTS({
-				context->setCSConstants({ swapTexture[blurSteps - 2 - i]->getAllSRVIndex(),
-				                          swapTexture[blurSteps - 2 - i]->getUAVMipIndex(0) },
-				                        co);
-			});
-
-			context->setCSConstantBuffer(*blurParamBuffer[blurSteps - 2 - i]);
-
-			context->dispatchDim(swapTexture[blurSteps - 2 - i]->get3Dimension());
-
-			context->setViewportSimple(swapTexture[blurSteps - 2 - i]->get2Dimension());
+			context->setViewportSimple(swapTexture[level]->get2Dimension());
 			context->setPipelineState(*bloomUpSampleState);
-			context->setRenderTargets({ swapTexture[blurSteps - 2 - i]->getRTVMip(0) }, {});
-			SETCONSTS({ context->setPSConstants({ swapTexture[blurSteps - 1 - i]->getAllSRVIndex() }, co); });
+			context->setRenderTargets({ swapTexture[level]->getRTVMip(0) }, {});
+			SETCONSTS({
+				context->setPSConstants({ swapTexture[level + 1]->getAllSRVIndex() }, co);
+				context->setPSConstants(1, &tentRadius, co);
+			});
 			context->drawQuad();
-			swapTexture[blurSteps - 2 - i]->swap();
+			swapTexture[level]->swap();
 		}
 
 		context->setViewportSimple(outputTexture->get2Dimension());
@@ -217,13 +146,10 @@ namespace Gear::Effect
 			                          swapTexture[0]->getAllSRVIndex(),
 			                          lensDirtTexture->getAllSRVIndex() },
 			                        co);
-			context->setPSConstants(6, &bloomParam, co);
+			context->setPSConstants(4, &bloomParam, co);
+			context->setPSConstants(1, &tentRadius, co);
 		});
 		context->drawQuad();
-
-		context->endEvent();
-
-		return outputTexture.get();
 	}
 
 	void BloomEffect::imGuiCall()
@@ -233,6 +159,8 @@ namespace Gear::Effect
 		ImGui::SliderFloat("SoftThreshold", &bloomParam.softThreshold, 0.0f, 1.f);
 		ImGui::SliderFloat("Intensity", &bloomParam.intensity, 0.0f, 4.f);
 		ImGui::SliderFloat("Lens Dirt Intensity", &bloomParam.lensDirtIntensity, 0.f, 10.f);
+		ImGui::SliderFloat("Tent Radius", &tentRadius, 0.5f, 4.0f);
+		ImGui::Checkbox("Karis Average", &useKarisAverage);
 		ImGui::End();
 	}
 
@@ -251,18 +179,13 @@ namespace Gear::Effect
 		bloomParam.softThreshold = softThreshold;
 	}
 
-	void BloomEffect::updateCurve(const uint32_t index)
+	void BloomEffect::setUseKarisAverage(const bool enabled)
 	{
-		blurParam[index].weight[0] = Utils::Math::gauss(blurParam[index].sigma, 0.f);
+		useKarisAverage = enabled;
+	}
 
-		for (uint32_t i = 1; i < (iteration[index] - 1) * 2 + 1; i += 2)
-		{
-			const float g1 = Utils::Math::gauss(blurParam[index].sigma, (float)i);
-			const float g2 = Utils::Math::gauss(blurParam[index].sigma, (float)(i + 1));
-			blurParam[index].weight[(i + 1) / 2] = g1 + g2;
-			blurParam[index].offset[(i + 1) / 2] = (g1 * i + g2 * (i + 1)) / (g1 + g2);
-		}
-
-		context->updateBuffer(*blurParamBuffer[index], &blurParam[index], sizeof(BlurParam));
+	void BloomEffect::setTentRadius(const float radius)
+	{
+		tentRadius = radius;
 	}
 }

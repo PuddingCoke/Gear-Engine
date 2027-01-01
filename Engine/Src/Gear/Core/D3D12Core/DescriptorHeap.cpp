@@ -129,9 +129,9 @@ namespace Gear::Core::D3D12Core
 
 		std::lock_guard<std::mutex> lock(contiguousMutex);
 
+#ifdef _DEBUG
 		const uint32_t end = start + count;
 
-#ifdef _DEBUG
 		if (end > numContiguousDescriptors)
 		{
 			THROWLOG(LOGERROR() << "归还的连续描述符区间越界");

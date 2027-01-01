@@ -49,7 +49,7 @@ public:
 			Graphics::getWidth(), Graphics::getHeight(), FMT::RGBA16F, 1, 1, false);
 
 		edgeHighlightTexture = ResourceManager::createComputeTexture(
-			Graphics::getWidth(), Graphics::getHeight(), FMT::RGBA8UN, 1, 1, false);
+			Graphics::getWidth(), Graphics::getHeight(), FMT::RGBA16F, 1, 1, false);
 
 		simulationParamBuffer = ResourceManager::createDynamicCBuffer(sizeof(SimulationParam));
 

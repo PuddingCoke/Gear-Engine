@@ -35,19 +35,24 @@ public:
 		const uint32_t msaaSampleQuality = D3D12Core::SAMPLE::getMaxSampleQuality();
 
 		originTexture = ResourceManager::createGraphicsTexture(Graphics::getWidth(),
-		                                                        Graphics::getHeight(),
-		                                                        FMT::RGBA16F,
-		                                                        1,
-		                                                        msaaSampleLevel,
-		                                                        msaaSampleQuality,
-		                                                        false,
-		                                                        DirectX::Colors::Black);
+		                                                       Graphics::getHeight(),
+		                                                       FMT::RGBA16F,
+		                                                       1,
+		                                                       msaaSampleLevel,
+		                                                       msaaSampleQuality,
+		                                                       false,
+		                                                       DirectX::Colors::Black);
 
 		resolveTexture = ResourceManager::createGraphicsTexture(
 			Graphics::getWidth(), Graphics::getHeight(), FMT::RGBA16F, 1, 1, false, DirectX::Colors::Black);
 
-		depthTexture = ResourceManager::createDepthTextureView(
-			Graphics::getWidth(), Graphics::getHeight(), FMT::D32F, 1, msaaSampleLevel, msaaSampleQuality, false);
+		depthTexture = ResourceManager::createDepthTextureView(Graphics::getWidth(),
+		                                                       Graphics::getHeight(),
+		                                                       FMT::D32F,
+		                                                       1,
+		                                                       msaaSampleLevel,
+		                                                       msaaSampleQuality,
+		                                                       false);
 
 		originTexture->getTexture()->setName(L"SimpleParticleEffect MSAA Render Texture");
 

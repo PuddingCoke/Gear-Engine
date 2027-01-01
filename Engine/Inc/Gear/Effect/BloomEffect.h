@@ -17,9 +17,7 @@ namespace Gear::Effect
 	{
 	public:
 
-		static constexpr uint32_t blurSteps = 5;
-
-		static constexpr uint32_t iteration[blurSteps] = { 2, 3, 4, 5, 6 };
+		static constexpr uint32_t blurSteps = 6;
 
 		static BloomEffectPtr create(ResourceManager& refResManager,
 		                             const uint32_t width,
@@ -39,61 +37,47 @@ namespace Gear::Effect
 
 		void setSoftThreshold(const float softThreshold);
 
+		void setUseKarisAverage(const bool enabled);
+
+		void setTentRadius(const float radius);
+
 	private:
 
-		void updateCurve(const uint32_t index);
+		void processCod(RenderTextureView& inputTexture);
 
 		RenderTextureViewPtr outputTexture;
 
-		ShaderPtr bloomFilter;
+		ShaderPtr bloomThresholdDownSample;
 
-		GraphicsStatePtr bloomFilterState;
-
-		ComputeStatePtr bloomHBlurState;
-
-		ComputeStatePtr bloomVBlurState;
-
-		ShaderPtr bloomFinal;
-
-		GraphicsStatePtr bloomFinalState;
+		GraphicsStatePtr bloomThresholdDownSampleState;
 
 		ShaderPtr bloomDownSample;
 
 		GraphicsStatePtr bloomDownSampleState;
 
-		ShaderPtr bloomKarisAverage;
-
-		GraphicsStatePtr bloomKarisAverageState;
+		ShaderPtr bloomUpSample;
 
 		GraphicsStatePtr bloomUpSampleState;
+
+		ShaderPtr bloomFinal;
+
+		GraphicsStatePtr bloomFinalState;
 
 		RenderTextureViewPtr lensDirtTexture;
 
 		SwapTexturePtr swapTexture[blurSteps];
 
-		RenderTextureViewPtr filteredTexture;
-
-		DefaultCBufferPtr blurParamBuffer[blurSteps];
-
 		struct BloomParam
 		{
-			float exposure;
-			float gamma;
 			float threshold;
 			float intensity;
 			float softThreshold;
 			float lensDirtIntensity;
 		} bloomParam;
 
-		struct BlurParam
-		{
-			float weight[8];
-			float offset[8];
-			DirectX::XMFLOAT2 texelSize;
-			uint32_t iteration;
-			float sigma;
-			DirectX::XMFLOAT4 padding[11];
-		} blurParam[blurSteps];
+		bool useKarisAverage = true;
+
+		float tentRadius = 2.f;
 	};
 }
 
