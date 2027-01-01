@@ -87,6 +87,8 @@ namespace Gear::Effect
 
 	RenderTextureView* HBAOPlusEffect::process(DepthTextureView& depthTexture, RenderTextureView& gNormal)
 	{
+		context->beginEvent("HBAOPlusEffect");
+
 		context->pushCustomGraphicsCommand(
 			makeLambdaCommand([&depthTexture,
 		                       &gNormal,
@@ -166,6 +168,8 @@ namespace Gear::Effect
 			//第三方库使用完需要重置已追踪状态
 			executer.resetThirdPartyStates();
 		}));
+
+		context->endEvent();
 
 		return outputTexture.get();
 	}

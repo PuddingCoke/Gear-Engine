@@ -110,6 +110,8 @@ namespace Gear::Effect
 
 	RenderTextureView* BloomEffect::process(RenderTextureView& inputTexture)
 	{
+		context->beginEvent("BloomEffect");
+
 		bloomParam.exposure = Graphics::getExposure();
 
 		bloomParam.gamma = Graphics::getGamma();
@@ -218,6 +220,8 @@ namespace Gear::Effect
 			context->setPSConstants(6, &bloomParam, co);
 		});
 		context->drawQuad();
+
+		context->endEvent();
 
 		return outputTexture.get();
 	}

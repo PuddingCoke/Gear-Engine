@@ -38,6 +38,8 @@ namespace Gear::Effect
 
 	RenderTextureView* FXAAEffect::process(RenderTextureView& inputTexture) const
 	{
+		context->beginEvent("FXAAEffect");
+
 		context->setPipelineState(*colorToColorLumaState);
 
 		context->setViewportSimple(colorLumaTexture->get2Dimension());
@@ -61,6 +63,8 @@ namespace Gear::Effect
 		});
 
 		context->drawQuad();
+
+		context->endEvent();
 
 		return outputTexture.get();
 	}

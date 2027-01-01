@@ -9,6 +9,8 @@
 
 #include <Gear/Core/GraphicsCommand/GraphicsCommand.h>
 
+#include <Gear/Core/GraphicsCommand/GpuEventCommand.h>
+
 #include <Gear/Core/GraphicsCommand/LambdaCommand.h>
 
 #include <Gear/Core/GraphicsCommand/SetRenderTargetsCommandBase.h>
@@ -402,6 +404,31 @@ namespace Gear::Core
 		//调用顺序/非法处理同 dispatchDim(uint32_t, uint32_t, uint32_t)
 		void dispatchDim(const DirectX::XMUINT3 dispatchThreadCount);
 
+		//以下的方法用于标记GPU事件（PIX命名区间与单点标记）
+		//调用顺序：必须在 begin()/end() 之间调用；beginEvent与endEvent必须配对（可嵌套）
+		//name只接受字符串字面量；PROFILE下同一帧内同名事件的GPU耗时会累加为该帧的一个样本
+		//注意：beginEvent如果要统计一个PASS的GPU开销（包含setPipelineState引起的管线状态切换），需要放在setPipelineState之前
+		//注意：endEvent必须放在对应的draw/dispatch（真正提交命令的调用）之后！
+		//setRenderTargets、setViewports、set*SConstants、set*SConstantBuffer等状态设置只是记录待提交状态，
+		//会在下一次合法draw/dispatch时才真正生成命令，因此把endEvent放在这些调用之后（而尚未draw/dispatch）是无效的
+
+		//开始一个GPU事件区间，会随命令入队，在 end() 中按顺序执行
+		template<size_t N>
+		void beginEvent(const char (&name)[N])
+		{
+			pushGpuEventCommand(GpuEventCommand::Type::BEGIN, name, 0u);
+		}
+
+		//结束最近一次beginEvent开始的GPU事件区间
+		void endEvent();
+
+		//在命令流当前位置插入一个GPU单点标记（不参与事件区间与GPU耗时统计）
+		template<size_t N>
+		void setMarker(const char (&name)[N])
+		{
+			pushGpuEventCommand(GpuEventCommand::Type::MARKER, name, 0u);
+		}
+
 		//推送一条自定义图形命令（会在 end() 中按入队顺序与其他图形命令一起执行）
 		//调用顺序：通常用于第三方库或直接操作 D3D12 命令列表的场景；应立即在 begin()/end() 之间调用，命令对象生命周期必须覆盖到 end() 执行完毕
 		//副作用：会把最近一次管线状态类型置为 UNKNOWN，之后必须重新 setPipelineState() 才能继续合法 draw/dispatch，否则会被忽略并清理冲突着色器状态；若自定义命令改变了底层绑定，应按需调用执行器的 resetThirdPartyStates() 同步状态
@@ -474,6 +501,11 @@ namespace Gear::Core
 
 		//预留给引擎内部使用的命令推送接口，不会改变管线状态跟踪
 		void pushGraphicsCommand(GraphicsCommand* command);
+
+		//推送一条GPU事件/标记命令（不会影响D3D12管线状态跟踪）
+		void pushGpuEventCommand(const GpuEventCommand::Type type,
+		                         const char* const name,
+		                         const uint32_t color);
 
 		//从提供的ShaderResourceDesc提取索引到shaderConstants
 		template<D3D12Core::ShaderType ShaderType, size_t N>

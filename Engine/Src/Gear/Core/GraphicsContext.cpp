@@ -977,6 +977,22 @@ namespace Gear::Core
 		graphicsCommands.push_back(command);
 	}
 
+	void GraphicsContext::endEvent()
+	{
+		pushGpuEventCommand(GpuEventCommand::Type::END, nullptr, 0u);
+	}
+
+	void GraphicsContext::pushGpuEventCommand(const GpuEventCommand::Type type,
+	                                          const char* const name,
+	                                          const uint32_t color)
+	{
+		auto* const command = GpuEventCommand::acquire();
+
+		command->set(type, name, color);
+
+		pushGraphicsCommand(command);
+	}
+
 	void GraphicsContext::pushCustomGraphicsCommand(GraphicsCommand* command)
 	{
 		graphicsCommands.push_back(command);

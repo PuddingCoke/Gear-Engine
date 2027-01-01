@@ -32,6 +32,8 @@ namespace Gear::Effect
 
 	void DissipationEffect::process(RenderTextureView& inOutTexture) const
 	{
+		context->beginEvent("DissipationEffect");
+
 		if (!inOutTexture.hasUAV())
 		{
 			THROWLOG(LOGERROR() << "找不到可用的UAV");
@@ -73,10 +75,14 @@ namespace Gear::Effect
 		});
 
 		context->dispatchDim(inOutTexture.get3Dimension());
+
+		context->endEvent();
 	}
 
 	void DissipationEffect::process(RenderTextureView& inputTexture, RenderTextureView& outputTexture) const
 	{
+		context->beginEvent("DissipationEffect");
+
 		if (!outputTexture.hasRTV())
 		{
 			THROWLOG(LOGERROR() << "找不到可用的RTV");
@@ -99,6 +105,8 @@ namespace Gear::Effect
 		});
 
 		context->drawQuad();
+
+		context->endEvent();
 	}
 
 	void DissipationEffect::imGuiCall()

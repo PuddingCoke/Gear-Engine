@@ -37,7 +37,7 @@ namespace Gear::Core::D3D12Core
 		// 调用要求：命令列表必须处于 open 状态；Begin/End 必须在同一命令列表内严格配对（可嵌套）
 		// color：PIX_COLOR(r, g, b) 生成的颜色值；传 0 时根据 name 哈希自动生成
 		// name只接受字符串字面量：通过字符数组引用模板在编译期约束，不接受const char*、std::string::c_str()等动态字符串
-		// PROFILE 下同一帧内同名事件仅第一次记录GPU耗时，后续重复事件会被跳过并输出警告
+		// PROFILE 下同一帧内同名事件的GPU耗时会累加为该帧的一个样本
 		template<size_t N>
 		void beginEvent(const char (&name)[N], const uint32_t color = 0u) const
 		{

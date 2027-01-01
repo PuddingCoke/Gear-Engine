@@ -22,8 +22,6 @@
 
 #include <unordered_map>
 
-#include <unordered_set>
-
 #include <vector>
 
 namespace Gear::Core::GpuProfiler
@@ -85,12 +83,6 @@ namespace Gear::Core::GpuProfiler
 
 			std::vector<FrameRecord> records;
 
-			// 本帧已开始计时的GPU事件名字id，用于拒绝同帧同名事件
-			std::unordered_set<uint32_t> usedNameIds;
-
-			// 本帧已警告过的同名事件名字id，避免重复位置刷警告
-			std::unordered_set<uint32_t> duplicateWarnedNameIds;
-
 			// 本帧已分配的时间戳查询数量
 			uint32_t cursor = 0u;
 
@@ -119,6 +111,11 @@ namespace Gear::Core::GpuProfiler
 			std::vector<EventSampleStats> stats;
 
 			std::unordered_map<const void*, std::vector<ActiveEvent>> activeEvents;
+
+			// beginFrame读取时间戳时复用的帧内同名事件耗时累加缓冲
+			std::vector<float> frameTotals;
+
+			std::vector<uint32_t> touchedNameIds;
 
 			std::mutex mutex;
 		};
@@ -401,6 +398,10 @@ namespace Gear::Core::GpuProfiler::Internal
 
 			if (mapped != nullptr)
 			{
+				impl.frameTotals.assign(impl.stats.size(), 0.f);
+
+				impl.touchedNameIds.clear();
+
 				const uint64_t* const timestamps = static_cast<const uint64_t*>(mapped);
 
 				for (const FrameRecord& record : frame.records)
@@ -414,14 +415,25 @@ namespace Gear::Core::GpuProfiler::Internal
 
 					const uint64_t endTimestamp = timestamps[record.endRel];
 
-					if (endTimestamp > startTimestamp)
+					if (endTimestamp > startTimestamp && record.nameId < impl.frameTotals.size())
 					{
 						const float durationMs =
 							static_cast<float>(static_cast<double>(endTimestamp - startTimestamp) * 1000.0 /
 							                   static_cast<double>(impl.timestampFrequency));
 
-						pushSampleLocked(record.nameId, durationMs);
+						//同一帧内同名事件的GPU耗时累加为该帧的一个样本
+						if (impl.frameTotals[record.nameId] == 0.f)
+						{
+							impl.touchedNameIds.push_back(record.nameId);
+						}
+
+						impl.frameTotals[record.nameId] += durationMs;
 					}
+				}
+
+				for (const uint32_t nameId : impl.touchedNameIds)
+				{
+					pushSampleLocked(nameId, impl.frameTotals[nameId]);
 				}
 
 				frame.readback->unmap();
@@ -429,10 +441,6 @@ namespace Gear::Core::GpuProfiler::Internal
 		}
 
 		frame.records.clear();
-
-		frame.usedNameIds.clear();
-
-		frame.duplicateWarnedNameIds.clear();
 
 		frame.cursor = 0u;
 
@@ -515,28 +523,6 @@ namespace Gear::Core::GpuProfiler::Internal
 		}
 
 		const uint32_t nameId = registerNameLocked(name);
-
-		if (frame.usedNameIds.find(nameId) != frame.usedNameIds.end())
-		{
-			if (frame.duplicateWarnedNameIds.insert(nameId).second)
-			{
-				LOGWARNING() << "同一帧内出现同名GPU事件" << (name ? name : "")
-							 << "，重复事件的GPU耗时已跳过";
-			}
-
-			//仍然压入占位项，保证后续endEvent与beginEvent的嵌套层次一一对应
-			ActiveEvent skippedEvent;
-
-			skippedEvent.frameIndex = frameIndex;
-
-			skippedEvent.skipped = true;
-
-			impl.activeEvents[commandList].push_back(skippedEvent);
-
-			return;
-		}
-
-		frame.usedNameIds.insert(nameId);
 
 		const uint32_t startRel = frame.cursor;
 

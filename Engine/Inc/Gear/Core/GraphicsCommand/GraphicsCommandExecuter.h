@@ -191,6 +191,26 @@ namespace Gear::Core
 
 		void pushVertexBufferDesc(const Resource::VertexBufferDesc& desc);
 
+		// 在命令流当前位置插入 PIX 命名区间开始或单点标记（endEvent结束最近一次beginEvent）
+		// 调用要求：需在 begin()/end() 之间调用；name只接受字符串字面量（或字符数组）
+		// PROFILE 下同一帧内同名事件的GPU耗时会累加为该帧的一个样本
+		template<size_t N>
+		void beginEvent(const char (&name)[N], const uint32_t color = 0u) const
+		{
+			commandList->beginEvent(name, color);
+		}
+
+		void endEvent() const
+		{
+			commandList->endEvent();
+		}
+
+		template<size_t N>
+		void setMarker(const char (&name)[N], const uint32_t color = 0u) const
+		{
+			commandList->setMarker(name, color);
+		}
+
 	private:
 
 		struct RootConstantBufferDesc

@@ -54,6 +54,8 @@ namespace Gear::Effect
 	                                      RenderTextureView& gPosition,
 	                                      RenderTextureView& gNormal)
 	{
+		context->beginEvent("SSREffect");
+
 		context->setPipelineState(*hiZCopyState);
 
 		SETCONSTS({
@@ -92,6 +94,8 @@ namespace Gear::Effect
 		});
 
 		context->drawQuad();
+
+		context->endEvent();
 
 		return outputTexture.get();
 	}
