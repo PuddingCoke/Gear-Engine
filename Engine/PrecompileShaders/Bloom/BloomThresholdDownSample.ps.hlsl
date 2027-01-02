@@ -6,18 +6,19 @@ cbuffer BloomDownSampleParam : register(PER_INVOKE_CONSTANTS)
     float threshold;
     float softThreshold;
     uint useKaris;
+    float strengthTweak;
 };
 
 static Texture2D<float4> sourceTexture = ResourceDescriptorHeap[sourceTextureIdx];
 
 float RGBToLuminance(float3 color)
 {
-    return dot(color, float3(0.299, 0.587, 0.114));
+    return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
 
 float KarisAverage(float3 col)
 {
-    const float luma = RGBToLuminance(pow(max(col, float3(0.0, 0.0, 0.0)), 1.0 / 2.2)) * 0.25;
+    const float luma = RGBToLuminance(max(col, float3(0.0, 0.0, 0.0))) * (1.0 - strengthTweak);
     return 1.0 / (1.0 + luma);
 }
 
